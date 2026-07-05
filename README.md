@@ -2,8 +2,7 @@
 
 **Research-grade cloud-edge orchestration testbed** for PhD research on *Zero-Touch Elastic Cloud/Edge Networks using Transformer-based State Representation*.
 
-This platform simulates heterogeneous cloud-edge Kubernetes environments, collects real-time telemetry, constructs dynamic system graphs, and compresses them into fixed-size latent embeddings via a **Graph Transformer** — ready for external RL agents (PPO/SAC/DQN). **No RL algorithms are implemented here.**
-
+This platform simulates heterogeneous cloud-edge Kubernetes environments, collects real-time telemetry, constructs dynamic system graphs, and compresses them into fixed-size latent embeddings via a **Graph Transformer** — ready for external RL agents (PPO/SAC/DQN).
 ---
 
 ## Architecture
