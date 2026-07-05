@@ -1,0 +1,26 @@
+{{- if .Values.onlineBoutique.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: boutique-services
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    release: {{ .Release.Name }}
+spec:
+  selector:
+    matchExpressions:
+      - key: app
+        operator: Exists
+  namespaceSelector:
+    matchNames:
+      - {{ .Values.namespace.name }}
+  podMetricsEndpoints:
+    - targetPort: 8080
+      path: /metrics
+      interval: 5s
+      scrapeTimeout: 4s
+    - targetPort: 9464
+      path: /metrics
+      interval: 5s
+      scrapeTimeout: 4s
+{{- end }}

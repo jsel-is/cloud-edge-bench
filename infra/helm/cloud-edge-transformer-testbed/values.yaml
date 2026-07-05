@@ -1,0 +1,110 @@
+global:
+  namespace: cloud-edge-bench
+
+monitoring:
+  enabled: true
+
+namespace:
+  create: false
+  name: cloud-edge-bench
+
+onlineBoutique:
+  enabled: true
+  namespace: cloud-edge-bench
+
+deathstarbench:
+  enabled: false
+  socialNetwork:
+    enabled: false
+  hotelReservation:
+    enabled: false
+  mediaService:
+    enabled: false
+  images:
+    microservices: deathstarbench/social-network-microservices:latest
+    nginx: yg397/openresty-thrift:xenial
+    mongo: mongo:4.4.6
+    redis: redis:7-alpine
+    memcached: memcached:1.6-alpine
+
+teastore:
+  enabled: false
+
+sockShop:
+  enabled: false
+
+synthetic:
+  enabled: false
+  cpuBurn:
+    enabled: true
+    replicas: 2
+    mode: medium
+  memoryStress:
+    enabled: true
+    replicas: 1
+    targetMb: 256
+  networkGen:
+    enabled: true
+    replicas: 1
+  storageIo:
+    enabled: true
+    replicas: 1
+
+stateEncoder:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: cloud-edge-bench/state-encoder
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8080
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+
+locust:
+  enabled: true
+  host: http://frontend:8080
+  users: 50
+  spawnRate: 5
+
+chaosMesh:
+  enabled: true
+
+vpa:
+  enabled: false
+
+networkEmulation:
+  enabled: false
+  profile: default
+
+nodeLabels:
+  cloud:
+    node-role: cloud
+    tier: cloud
+  edge:
+    node-role: edge
+    tier: edge
+
+kube-prometheus-stack:
+  prometheus:
+    prometheusSpec:
+      scrapeInterval: 5s
+      evaluationInterval: 5s
+      retention: 7d
+      serviceMonitorSelectorNilUsesHelmValues: false
+      podMonitorSelectorNilUsesHelmValues: false
+  grafana:
+    enabled: true
+    adminPassword: cloud-edge-admin
+    defaultDashboardsEnabled: true
+  nodeExporter:
+    enabled: true
+  kubeStateMetrics:
+    enabled: true

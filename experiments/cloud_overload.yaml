@@ -1,0 +1,17 @@
+experiment:
+  name: "Cloud Node Overload"
+  description: "Cloud backend saturated under sustained load"
+  duration_seconds: 600
+  workload_profile: constant
+  workload_params:
+    users: 300
+    spawn_rate: 30
+  chaos:
+    - type: cpu_stress
+      target: cloud
+      intensity: 90
+      start_after: 120
+      duration: 360
+  network_profile: default
+  services:
+    - online-boutique

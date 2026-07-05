@@ -1,0 +1,32 @@
+experiment:
+  name: "Disaster Recovery Scenario"
+  description: "Multiple simultaneous failures with network collapse"
+  duration_seconds: 1200
+  workload_profile: constant
+  workload_params:
+    users: 100
+    spawn_rate: 10
+  chaos:
+    - type: node_failure
+      target: edge-2
+      start_after: 120
+      duration: 300
+    - type: pod_failure
+      target: checkoutservice
+      start_after: 180
+      duration: 60
+    - type: network_delay
+      target: all
+      latency_ms: 500
+      jitter_ms: 100
+      loss_pct: 10.0
+      start_after: 240
+      duration: 360
+    - type: memory_stress
+      target: edge
+      intensity: 70
+      start_after: 300
+      duration: 240
+  network_profile: disaster
+  services:
+    - online-boutique

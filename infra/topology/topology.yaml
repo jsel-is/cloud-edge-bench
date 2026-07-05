@@ -1,0 +1,188 @@
+# Cloud-Edge Topology Configuration
+# Defines heterogeneous nodes, proximity graph, and network conditions
+
+cluster:
+  name: cloud-edge-bench
+  provider: k3d
+  namespace: cloud-edge-bench
+
+nodes:
+  cloud:
+    - name: cloud-1
+      role: cloud
+      labels:
+        node-role: cloud
+        tier: cloud
+        zone: us-central1-a
+      resources:
+        cpu: "8"
+        memory: "32Gi"
+        gpu: "0"
+      network:
+        bandwidth_mbps: 10000
+        base_latency_ms: 1.0
+        jitter_ms: 0.1
+        packet_loss_pct: 0.0
+
+  edge:
+    - name: edge-1
+      role: edge
+      labels:
+        node-role: edge
+        tier: edge
+        zone: edge-site-a
+      resources:
+        cpu: "4"
+        memory: "8Gi"
+        gpu: "0"
+      network:
+        bandwidth_mbps: 1000
+        base_latency_ms: 15.0
+        jitter_ms: 2.0
+        packet_loss_pct: 0.1
+      proximity:
+        cloud-1: 0.85
+
+    - name: edge-2
+      role: edge
+      labels:
+        node-role: edge
+        tier: edge
+        zone: edge-site-b
+      resources:
+        cpu: "2"
+        memory: "4Gi"
+        gpu: "0"
+      network:
+        bandwidth_mbps: 500
+        base_latency_ms: 25.0
+        jitter_ms: 5.0
+        packet_loss_pct: 0.2
+      proximity:
+        cloud-1: 0.65
+        edge-1: 0.40
+
+    - name: edge-3
+      role: edge
+      labels:
+        node-role: edge
+        tier: edge
+        zone: edge-site-c
+      resources:
+        cpu: "4"
+        memory: "16Gi"
+        gpu: "1"
+      network:
+        bandwidth_mbps: 2000
+        base_latency_ms: 10.0
+        jitter_ms: 1.5
+        packet_loss_pct: 0.05
+      proximity:
+        cloud-1: 0.90
+        edge-1: 0.55
+        edge-2: 0.30
+
+    - name: edge-4
+      role: edge
+      labels:
+        node-role: edge
+        tier: edge
+        zone: edge-site-d
+      resources:
+        cpu: "1"
+        memory: "2Gi"
+        gpu: "0"
+      network:
+        bandwidth_mbps: 200
+        base_latency_ms: 40.0
+        jitter_ms: 8.0
+        packet_loss_pct: 0.5
+      proximity:
+        cloud-1: 0.45
+        edge-1: 0.25
+        edge-2: 0.60
+        edge-3: 0.35
+
+    - name: edge-5
+      role: edge
+      labels:
+        node-role: edge
+        tier: edge
+        zone: edge-site-e
+      resources:
+        cpu: "2"
+        memory: "4Gi"
+        gpu: "0"
+      network:
+        bandwidth_mbps: 800
+        base_latency_ms: 20.0
+        jitter_ms: 3.0
+        packet_loss_pct: 0.15
+      proximity:
+        cloud-1: 0.70
+        edge-1: 0.50
+        edge-2: 0.45
+        edge-3: 0.60
+        edge-4: 0.20
+
+# Explicit proximity graph (undirected, symmetric)
+proximity_graph:
+  edges:
+    - [cloud-1, edge-1, 0.85]
+    - [cloud-1, edge-2, 0.65]
+    - [cloud-1, edge-3, 0.90]
+    - [cloud-1, edge-4, 0.45]
+    - [cloud-1, edge-5, 0.70]
+    - [edge-1, edge-2, 0.40]
+    - [edge-1, edge-3, 0.55]
+    - [edge-1, edge-4, 0.25]
+    - [edge-1, edge-5, 0.50]
+    - [edge-2, edge-3, 0.30]
+    - [edge-2, edge-4, 0.60]
+    - [edge-2, edge-5, 0.45]
+    - [edge-3, edge-4, 0.35]
+    - [edge-3, edge-5, 0.60]
+    - [edge-4, edge-5, 0.20]
+
+# Network emulation profiles (applied via tc/netem or CNI)
+network_profiles:
+  default:
+    latency_ms: 0
+    jitter_ms: 0
+    loss_pct: 0
+    bandwidth_mbps: 0  # 0 = unlimited
+
+  edge_to_cloud:
+    latency_ms: 20
+    jitter_ms: 5
+    loss_pct: 0.1
+    bandwidth_mbps: 500
+
+  degraded:
+    latency_ms: 100
+    jitter_ms: 20
+    loss_pct: 2.0
+    bandwidth_mbps: 50
+
+  disaster:
+    latency_ms: 500
+    jitter_ms: 100
+    loss_pct: 10.0
+    bandwidth_mbps: 10
+
+# Service placement preferences
+placement:
+  cloud_services:
+    - checkoutservice
+    - paymentservice
+    - productcatalogservice
+  edge_services:
+    - frontend
+    - cartservice
+    - recommendationservice
+    - redis
+  any_tier:
+    - currencyservice
+    - shippingservice
+    - emailservice
+    - adservice

@@ -1,0 +1,405 @@
+{{- if .Values.deathstarbench.enabled }}
+{{- if .Values.deathstarbench.socialNetwork.enabled }}
+# DeathStarBench Social Network - https://github.com/delimitrou/DeathStarBench
+apiVersion: v1
+kind: Service
+metadata:
+  name: social-network-nginx
+  namespace: {{ .Values.namespace.name }}
+spec:
+  type: ClusterIP
+  selector:
+    app: social-network-nginx
+  ports:
+    - port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: social-network-nginx
+  namespace: {{ .Values.namespace.name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: social-network-nginx
+  template:
+    metadata:
+      labels:
+        app: social-network-nginx
+    spec:
+      containers:
+        - name: nginx
+          image: yg2337/social-network-nginx:latest
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 30
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: social-graph-service
+  namespace: {{ .Values.namespace.name }}
+spec:
+  selector:
+    app: social-graph-service
+  ports:
+    - port: 9090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: social-graph-service
+  namespace: {{ .Values.namespace.name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: social-graph-service
+  template:
+    metadata:
+      labels:
+        app: social-graph-service
+    spec:
+      containers:
+        - name: social-graph
+          image: yg2337/social-graph-service:latest
+          ports:
+            - containerPort: 9090
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: user-service
+  namespace: {{ .Values.namespace.name }}
+spec:
+  selector:
+    app: user-service
+  ports:
+    - port: 9090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user-service
+  namespace: {{ .Values.namespace.name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: user-service
+  template:
+    metadata:
+      labels:
+        app: user-service
+    spec:
+      containers:
+        - name: user
+          image: yg2337/user-service:latest
+          ports:
+            - containerPort: 9090
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: post-storage-service
+  namespace: {{ .Values.namespace.name }}
+spec:
+  selector:
+    app: post-storage-service
+  ports:
+    - port: 9090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: post-storage-service
+  namespace: {{ .Values.namespace.name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: post-storage-service
+  template:
+    metadata:
+      labels:
+        app: post-storage-service
+    spec:
+      containers:
+        - name: post-storage
+          image: yg2337/post-storage-service:latest
+          ports:
+            - containerPort: 9090
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: home-timeline-service
+  namespace: {{ .Values.namespace.name }}
+spec:
+  selector:
+    app: home-timeline-service
+  ports:
+    - port: 9090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: home-timeline-service
+  namespace: {{ .Values.namespace.name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: home-timeline-service
+  template:
+    metadata:
+      labels:
+        app: home-timeline-service
+    spec:
+      containers:
+        - name: home-timeline
+          image: yg2337/home-timeline-service:latest
+          ports:
+            - containerPort: 9090
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+{{- end }}
+{{- if .Values.deathstarbench.hotelReservation.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hotel-reservation-frontend
+  namespace: {{ .Values.namespace.name }}
+spec:
+  selector:
+    app: hotel-frontend
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hotel-frontend
+  namespace: {{ .Values.namespace.name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: hotel-frontend
+  template:
+    metadata:
+      labels:
+        app: hotel-frontend
+    spec:
+      containers:
+        - name: frontend
+          image: yg2337/hotel-reservation-frontend:latest
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hotel-search-service
+  namespace: {{ .Values.namespace.name }}
+spec:
+  selector:
+    app: hotel-search
+  ports:
+    - port: 9090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hotel-search
+  namespace: {{ .Values.namespace.name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: hotel-search
+  template:
+    metadata:
+      labels:
+        app: hotel-search
+    spec:
+      containers:
+        - name: search
+          image: yg2337/hotel-search-service:latest
+          ports:
+            - containerPort: 9090
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hotel-reservation-service
+  namespace: {{ .Values.namespace.name }}
+spec:
+  selector:
+    app: hotel-reservation
+  ports:
+    - port: 9090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hotel-reservation
+  namespace: {{ .Values.namespace.name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: hotel-reservation
+  template:
+    metadata:
+      labels:
+        app: hotel-reservation
+    spec:
+      containers:
+        - name: reservation
+          image: yg2337/hotel-reservation-service:latest
+          ports:
+            - containerPort: 9090
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+{{- end }}
+{{- if .Values.deathstarbench.mediaService.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: media-service-frontend
+  namespace: {{ .Values.namespace.name }}
+spec:
+  selector:
+    app: media-frontend
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: media-frontend
+  namespace: {{ .Values.namespace.name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: media-frontend
+  template:
+    metadata:
+      labels:
+        app: media-frontend
+    spec:
+      containers:
+        - name: frontend
+          image: yg2337/media-microservices-frontend:latest
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: media-compose-service
+  namespace: {{ .Values.namespace.name }}
+spec:
+  selector:
+    app: media-compose
+  ports:
+    - port: 9090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: media-compose
+  namespace: {{ .Values.namespace.name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: media-compose
+  template:
+    metadata:
+      labels:
+        app: media-compose
+    spec:
+      containers:
+        - name: compose
+          image: yg2337/media-compose-service:latest
+          ports:
+            - containerPort: 9090
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+{{- end }}
+{{- end }}

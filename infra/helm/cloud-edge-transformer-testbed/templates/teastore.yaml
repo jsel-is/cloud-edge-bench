@@ -1,0 +1,208 @@
+{{- if .Values.teastore.enabled }}
+# TeaStore - https://github.com/DescartesResearch/TeaStore
+{{- $ns := .Values.namespace.name }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: teastore-db
+  namespace: {{ $ns }}
+spec:
+  selector:
+    app: teastore-db
+  ports:
+    - port: 3306
+      targetPort: 3306
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: teastore-db
+  namespace: {{ $ns }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: teastore-db
+  template:
+    metadata:
+      labels:
+        app: teastore-db
+    spec:
+      containers:
+        - name: teastore-db
+          image: descartesresearch/teastore-db:latest
+          ports:
+            - containerPort: 3306
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: teastore-registry
+  namespace: {{ $ns }}
+spec:
+  selector:
+    app: teastore-registry
+  ports:
+    - port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: teastore-registry
+  namespace: {{ $ns }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: teastore-registry
+  template:
+    metadata:
+      labels:
+        app: teastore-registry
+    spec:
+      containers:
+        - name: teastore-registry
+          image: descartesresearch/teastore-registry:latest
+          ports:
+            - containerPort: 8080
+          env:
+            - name: USE_POD_IP
+              value: "true"
+            - name: SERVICE_PORT
+              value: "8080"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: teastore-persistence
+  namespace: {{ $ns }}
+spec:
+  selector:
+    app: teastore-persistence
+  ports:
+    - port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: teastore-persistence
+  namespace: {{ $ns }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: teastore-persistence
+  template:
+    metadata:
+      labels:
+        app: teastore-persistence
+    spec:
+      initContainers:
+        - name: wait-db
+          image: busybox:1.36
+          command: ['sh', '-c', 'until nc -z teastore-db 3306; do echo waiting for teastore-db; sleep 3; done']
+        - name: wait-registry
+          image: busybox:1.36
+          command: ['sh', '-c', 'until nc -z teastore-registry 8080; do echo waiting for registry; sleep 3; done']
+      containers:
+        - name: teastore-persistence
+          image: descartesresearch/teastore-persistence:latest
+          ports:
+            - containerPort: 8080
+          env:
+            - name: USE_POD_IP
+              value: "true"
+            - name: REGISTRY_HOST
+              value: "teastore-registry"
+            - name: REGISTRY_PORT
+              value: "8080"
+            - name: SERVICE_PORT
+              value: "8080"
+            - name: DB_HOST
+              value: "teastore-db"
+            - name: DB_PORT
+              value: "3306"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 384Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+---
+{{- range $svc := list "teastore-auth" "teastore-image" "teastore-recommender" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $svc }}
+  namespace: {{ $ns }}
+spec:
+  selector:
+    app: {{ $svc }}
+  ports:
+    - port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $svc }}
+  namespace: {{ $ns }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ $svc }}
+  template:
+    metadata:
+      labels:
+        app: {{ $svc }}
+    spec:
+      initContainers:
+        - name: wait-registry
+          image: busybox:1.36
+          command: ['sh', '-c', 'until nc -z teastore-registry 8080; do sleep 3; done']
+        - name: wait-persistence
+          image: busybox:1.36
+          command: ['sh', '-c', 'until nc -z teastore-persistence 8080; do sleep 3; done']
+      containers:
+        - name: {{ $svc }}
+          image: descartesresearch/{{ $svc }}:latest
+          ports:
+            - containerPort: 8080
+          env:
+            - name: USE_POD_IP
+              value: "true"
+            - name: REGISTRY_HOST
+              value: "teastore-registry"
+            - name: REGISTRY_PORT
+              value: "8080"
+            - name: SERVICE_PORT
+              value: "8080"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 384Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+---
+{{- end }}
+{{- end }}

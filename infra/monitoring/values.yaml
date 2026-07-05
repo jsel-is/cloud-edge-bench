@@ -1,0 +1,16 @@
+# Monitoring stack configuration
+
+prometheus:
+  scrape_interval: 15s
+  retention: 7d
+
+grafana:
+  admin_password: cloud-edge-admin
+  dashboards:
+    - cloud-edge-overview
+    - node-utilization
+    - service-latency
+
+exporters:
+  - node-exporter
+  - kube-state-metrics

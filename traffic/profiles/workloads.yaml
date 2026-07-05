@@ -1,0 +1,110 @@
+# HTTP traffic configuration for experiment runs
+#
+# Used by traffic/generator.py (built-in async load). GUI "Run" starts real HTTP
+# workers from these profiles — no Locust or k6 process is required.
+#
+# Optional: Helm can deploy Locust separately (locust.enabled=true) for manual
+# load tests via the Locust UI — see traffic/optional/README.md
+
+traffic_profiles:
+  constant:
+    type: constant
+    users: 50
+    spawn_rate: 5
+    duration: 600
+
+  random:
+    type: random
+    min_users: 10
+    max_users: 100
+    change_interval: 30
+    duration: 600
+
+  burst:
+    type: burst
+    base_users: 30
+    burst_users: 200
+    burst_interval: 60
+    burst_duration: 15
+    duration: 600
+
+  flash_crowd:
+    type: flash_crowd
+    base_users: 20
+    peak_users: 500
+    ramp_seconds: 30
+    hold_seconds: 120
+    decay_seconds: 60
+    duration: 900
+
+  sinusoidal:
+    type: sinusoidal
+    min_users: 20
+    max_users: 200
+    period_seconds: 120
+    duration: 600
+
+  poisson:
+    type: poisson
+    lambda: 50
+    burst_size: 10
+    duration: 600
+
+  diurnal:
+    type: diurnal
+    peak_users: 150
+    trough_users: 20
+    period_hours: 24
+    duration: 3600
+
+  seasonal:
+    type: seasonal
+    base_users: 50
+    amplitude: 100
+    daily_period_hours: 24
+    weekly_amplitude: 30
+    duration: 7200
+
+# Microservice targets (cluster DNS). Override locally via CEB_TRAFFIC_*_URL env vars.
+services:
+  online_boutique:
+    host: "http://frontend.cloud-edge-bench.svc.cluster.local"
+    endpoints:
+      - path: "/"
+        weight: 40
+      - path: "/product/OLJCESPC7Z"
+        weight: 20
+      - path: "/cart"
+        weight: 15
+      - path: "/api/recommendations"
+        weight: 15
+      - path: "/api/currency"
+        weight: 10
+
+  teastore:
+    host: "http://teastore-recommender.cloud-edge-bench.svc.cluster.local:8080"
+    endpoints:
+      - path: "/"
+        weight: 100
+
+  sock_shop:
+    host: "http://front-end.cloud-edge-bench.svc.cluster.local"
+    endpoints:
+      - path: "/"
+        weight: 35
+      - path: "/catalogue"
+        weight: 25
+      - path: "/basket.html"
+        weight: 20
+      - path: "/orders"
+        weight: 20
+
+  deathstarbench_social:
+    host: "http://social-network-nginx.cloud-edge-bench.svc.cluster.local"
+    endpoints:
+      - path: "/wrk2-api/home-timeline/read"
+        weight: 50
+      - path: "/wrk2-api/user-timeline/read"
+        weight: 30
+      - path: "/wrk2-api/post/compose"
+        weight: 20

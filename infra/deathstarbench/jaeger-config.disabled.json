@@ -1,0 +1,15 @@
+{
+  "service_name": "nginx-web-server",
+  "disabled": true,
+  "diabled": true,
+  "reporter": {
+    "logSpans": false,
+    "localAgentHostPort": "127.0.0.1:6831",
+    "queueSize": 1000,
+    "bufferFlushInterval": 10
+  },
+  "sampler": {
+    "type": "probabilistic",
+    "param": 0
+  }
+}

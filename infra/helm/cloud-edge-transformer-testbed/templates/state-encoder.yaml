@@ -1,0 +1,62 @@
+{{- if .Values.stateEncoder.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: state-encoder
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app: state-encoder
+spec:
+  replicas: {{ .Values.stateEncoder.replicaCount }}
+  selector:
+    matchLabels:
+      app: state-encoder
+  template:
+    metadata:
+      labels:
+        app: state-encoder
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+    spec:
+      nodeSelector:
+        tier: cloud
+      containers:
+        - name: encoder
+          image: "{{ .Values.stateEncoder.image.repository }}:{{ .Values.stateEncoder.image.tag }}"
+          imagePullPolicy: {{ .Values.stateEncoder.image.pullPolicy }}
+          ports:
+            - containerPort: 8080
+              name: http
+          env:
+            - name: CEB_PROMETHEUS_URL
+              value: "http://{{ .Release.Name }}-kube-prometheus-prometheus.{{ .Values.namespace.name }}.svc:9090"
+            - name: CEB_DEVICE
+              value: "cpu"
+          resources:
+            {{- toYaml .Values.stateEncoder.resources | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: state-encoder
+  namespace: {{ .Values.namespace.name }}
+spec:
+  type: {{ .Values.stateEncoder.service.type }}
+  selector:
+    app: state-encoder
+  ports:
+    - port: {{ .Values.stateEncoder.service.port }}
+      targetPort: 8080
+      name: http
+{{- end }}

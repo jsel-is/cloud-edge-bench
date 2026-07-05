@@ -1,0 +1,12 @@
+experiment:
+  name: "Normal Operation Baseline"
+  description: "Steady-state load across cloud and edge nodes"
+  duration_seconds: 600
+  workload_profile: constant
+  workload_params:
+    users: 50
+    spawn_rate: 5
+  chaos: []
+  network_profile: default
+  services:
+    - online-boutique

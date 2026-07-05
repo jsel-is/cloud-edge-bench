@@ -1,0 +1,19 @@
+experiment:
+  name: "Edge Node Overload"
+  description: "Edge nodes saturated while cloud remains healthy"
+  duration_seconds: 600
+  workload_profile: burst
+  workload_params:
+    users: 200
+    burst_interval: 30
+    burst_multiplier: 5
+  chaos:
+    - type: cpu_stress
+      target: edge
+      intensity: 80
+      start_after: 60
+      duration: 300
+  network_profile: default
+  services:
+    - online-boutique
+    - synthetic-cpu

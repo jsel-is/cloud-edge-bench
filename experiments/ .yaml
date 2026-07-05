@@ -1,0 +1,14 @@
+experiment:
+  name: "Multi-Service Congestion"
+  description: "Multiple benchmark workloads running concurrently"
+  duration_seconds: 900
+  workload_profile: sinusoidal
+  workload_params:
+    min_users: 30
+    max_users: 200
+    period_seconds: 120
+  chaos: []
+  network_profile: default
+  services:
+    - online-boutique
+    - teastore

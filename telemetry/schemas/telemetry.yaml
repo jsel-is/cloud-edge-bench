@@ -1,0 +1,119 @@
+# Telemetry collection configuration
+
+prometheus:
+  url: "http://localhost:9090"
+  scrape_interval: "5s"
+  query_timeout: "10s"
+
+  node_metrics:
+    - query: '100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[2m])) * 100)'
+      name: cpu_utilization
+      unit: percent
+    - query: '(1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100'
+      name: memory_utilization
+      unit: percent
+    - query: '100 - ((node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) * 100)'
+      name: disk_utilization
+      unit: percent
+    - query: 'count(kube_pod_info{node=~".+"}) by (node)'
+      name: pod_count
+      unit: count
+    - query: 'node_load1'
+      name: load_average
+      unit: load
+
+  network_metrics:
+    - query: 'rate(node_network_receive_bytes_total[2m]) * 8 / 1e6'
+      name: rx_bandwidth_mbps
+      unit: mbps
+    - query: 'rate(node_network_transmit_bytes_total[2m]) * 8 / 1e6'
+      name: tx_bandwidth_mbps
+      unit: mbps
+    - query: 'rate(node_network_receive_errs_total[2m])'
+      name: rx_errors
+      unit: count
+    - query: 'rate(node_network_transmit_errs_total[2m])'
+      name: tx_errors
+      unit: count
+
+  application_metrics:
+    # Generic HTTP services (synthetic, sock-shop, etc.)
+    - query: 'sum(rate(http_requests_total{namespace="cloud-edge-bench"}[2m])) by (service)'
+      name: request_rate
+      unit: rps
+    - query: 'histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket{namespace="cloud-edge-bench"}[2m])) by (le, service))'
+      name: latency_p99
+      unit: seconds
+    - query: 'histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{namespace="cloud-edge-bench"}[2m])) by (le, service))'
+      name: latency_p95
+      unit: seconds
+    - query: 'histogram_quantile(0.50, sum(rate(http_request_duration_seconds_bucket{namespace="cloud-edge-bench"}[2m])) by (le, service))'
+      name: latency_p50
+      unit: seconds
+    # OpenTelemetry HTTP (Google Online Boutique)
+    - query: 'histogram_quantile(0.50, sum(rate(http_server_request_duration_seconds_bucket{namespace="cloud-edge-bench"}[2m])) by (le, service_name))'
+      name: otel_http_latency_p50
+      unit: seconds
+    - query: 'histogram_quantile(0.99, sum(rate(http_server_request_duration_seconds_bucket{namespace="cloud-edge-bench"}[2m])) by (le, service_name))'
+      name: otel_http_latency_p99
+      unit: seconds
+    # OpenTelemetry gRPC services
+    - query: 'histogram_quantile(0.50, sum(rate(rpc_server_duration_seconds_bucket{namespace="cloud-edge-bench"}[2m])) by (le, rpc_service))'
+      name: otel_rpc_latency_p50
+      unit: seconds
+    - query: 'sum(rate(http_requests_total{namespace="cloud-edge-bench",status=~"5.."}[2m])) by (service) / clamp_min(sum(rate(http_requests_total{namespace="cloud-edge-bench"}[2m])) by (service), 1e-9)'
+      name: error_rate
+      unit: ratio
+    - query: 'sum(http_requests_in_flight{namespace="cloud-edge-bench"}) by (service)'
+      name: queue_length
+      unit: count
+    # Blackbox / network probes (any job)
+    - query: 'avg(probe_duration_seconds * 1000)'
+      name: probe_latency_ms
+      unit: milliseconds
+
+  cluster_metrics:
+    - query: 'kube_pod_status_ready{condition="true"}'
+      name: pod_ready
+      unit: bool
+    - query: 'kube_deployment_status_replicas'
+      name: deployment_replicas
+      unit: count
+    - query: 'kube_deployment_status_replicas_available'
+      name: replicas_available
+      unit: count
+    - query: 'kube_pod_container_resource_requests{resource="cpu"}'
+      name: cpu_requests
+      unit: cores
+    - query: 'kube_pod_container_resource_requests{resource="memory"}'
+      name: memory_requests
+      unit: bytes
+
+  vpa_metrics:
+    - query: 'vpa_recommendation{resource="cpu"}'
+      name: vpa_cpu_recommendation
+      unit: cores
+    - query: 'vpa_recommendation{resource="memory"}'
+      name: vpa_memory_recommendation
+      unit: bytes
+
+storage:
+  base_dir: storage
+  snapshot_interval_seconds: 5
+
+graph:
+  node_feature_dim: 32
+  edge_feature_dim: 16
+  service_feature_dim: 24
+  max_nodes: 256
+  max_edges: 1024
+  temporal_window_seconds: 60
+  smoothing_alpha: 0.3
+
+encoder:
+  embedding_dim: 256
+  num_heads: 8
+  num_layers: 4
+  dropout: 0.1
+  ffn_dim: 512
+  max_seq_len: 512

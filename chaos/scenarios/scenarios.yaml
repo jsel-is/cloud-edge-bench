@@ -1,0 +1,33 @@
+# Chaos scenario definitions (applied via Chaos Mesh)
+
+scenarios:
+  edge_cpu_stress:
+    type: cpu_stress
+    target: edge
+    intensity: 80
+    duration: 300
+
+  node_failure:
+    type: node_failure
+    target: edge-2
+    duration: 120
+    recovery: true
+
+  network_degradation:
+    type: network_delay
+    target: edge
+    latency_ms: 200
+    jitter_ms: 50
+    loss_pct: 3.0
+    duration: 420
+
+  disaster:
+    type: composite
+    actions:
+      - type: node_failure
+        target: edge-2
+      - type: pod_failure
+        target: checkoutservice
+      - type: network_delay
+        target: all
+        latency_ms: 500

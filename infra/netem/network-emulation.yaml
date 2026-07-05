@@ -1,0 +1,70 @@
+{{- if .Values.networkEmulation.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: network-emulation-config
+  namespace: {{ .Values.namespace.name }}
+data:
+  apply-netem.sh: |
+    #!/bin/bash
+    set -e
+    PROFILE="{{ .Values.networkEmulation.profile }}"
+    case $PROFILE in
+      edge_to_cloud)
+        LATENCY=20; JITTER=5; LOSS=0.1; BW=500mbit;;
+      degraded)
+        LATENCY=100; JITTER=20; LOSS=2.0; BW=50mbit;;
+      disaster)
+        LATENCY=500; JITTER=100; LOSS=10.0; BW=10mbit;;
+      *)
+        LATENCY=0; JITTER=0; LOSS=0; BW=0;;
+    esac
+    IFACE=$(ip route | grep default | awk '{print $5}' | head -1)
+    tc qdisc del dev $IFACE root 2>/dev/null || true
+    if [ "$LATENCY" -gt 0 ]; then
+      tc qdisc add dev $IFACE root netem delay ${LATENCY}ms ${JITTER}ms loss ${LOSS}%
+      if [ "$BW" != "0" ]; then
+        tc qdisc add dev $IFACE parent 1:1 handle 10: tbf rate $BW burst 32kbit latency 400ms
+      fi
+    fi
+    echo "Applied network profile: $PROFILE on $IFACE"
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: network-emulation
+  namespace: {{ .Values.namespace.name }}
+spec:
+  selector:
+    matchLabels:
+      app: network-emulation
+  template:
+    metadata:
+      labels:
+        app: network-emulation
+    spec:
+      hostNetwork: true
+      hostPID: true
+      containers:
+        - name: netem
+          image: alpine:3.19
+          securityContext:
+            privileged: true
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              apk add --no-cache iproute2
+              chmod +x /scripts/apply-netem.sh
+              /scripts/apply-netem.sh
+              while true; do sleep 3600; done
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+      volumes:
+        - name: scripts
+          configMap:
+            name: network-emulation-config
+            defaultMode: 0755
+      tolerations:
+        - operator: Exists
+{{- end }}

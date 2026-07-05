@@ -1,0 +1,13 @@
+experiment:
+  name: "Bursty IoT Traffic"
+  description: "Poisson arrivals simulating IoT sensor bursts"
+  duration_seconds: 600
+  workload_profile: poisson
+  workload_params:
+    lambda: 50
+    burst_size: 10
+  chaos: []
+  network_profile: edge_to_cloud
+  services:
+    - online-boutique
+    - synthetic-network

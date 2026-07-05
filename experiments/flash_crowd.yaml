@@ -1,0 +1,14 @@
+experiment:
+  name: "Flash Crowd Event"
+  description: "Sudden traffic spike simulating viral event"
+  duration_seconds: 900
+  workload_profile: flash_crowd
+  workload_params:
+    base_users: 20
+    peak_users: 500
+    ramp_seconds: 30
+    hold_seconds: 120
+  chaos: []
+  network_profile: default
+  services:
+    - online-boutique

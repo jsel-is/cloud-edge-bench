@@ -1,0 +1,13 @@
+experiment:
+  name: "Sustained Production Load"
+  description: "Long-running diurnal production pattern"
+  duration_seconds: 3600
+  workload_profile: diurnal
+  workload_params:
+    peak_users: 150
+    trough_users: 20
+    period_hours: 24
+  chaos: []
+  network_profile: default
+  services:
+    - online-boutique

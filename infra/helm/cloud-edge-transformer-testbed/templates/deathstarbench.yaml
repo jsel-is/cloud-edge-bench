@@ -1,0 +1,262 @@
+{{- define "dsb.microservice" -}}
+{{- $root := index . 0 -}}
+{{- $name := index . 1 -}}
+{{- $entrypoint := index . 2 -}}
+{{- $ns := $root.Values.namespace.name -}}
+{{- $img := $root.Values.deathstarbench.images.microservices -}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+spec:
+  selector:
+    app: {{ $name }}
+  ports:
+    - port: 9090
+      targetPort: 9090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app: {{ $name }}
+    spec:
+      initContainers:
+        - name: wait-config
+          image: busybox:1.36
+          command: ['sh', '-c', 'until test -f /config/service-config.json; do sleep 1; done']
+          volumeMounts:
+            - name: service-config
+              mountPath: /config
+              readOnly: true
+      containers:
+        - name: {{ $name }}
+          image: {{ $img }}
+          command: ["{{ $entrypoint }}"]
+          ports:
+            - containerPort: 9090
+          volumeMounts:
+            - name: service-config
+              mountPath: /social-network-microservices/config
+              readOnly: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+      volumes:
+        - name: service-config
+          configMap:
+            name: dsb-service-config
+{{- end }}
+
+{{- if .Values.deathstarbench.enabled }}
+{{- if .Values.deathstarbench.socialNetwork.enabled }}
+{{- $ns := .Values.namespace.name }}
+{{- $mongo := .Values.deathstarbench.images.mongo }}
+{{- $redis := .Values.deathstarbench.images.redis }}
+{{- $memcached := .Values.deathstarbench.images.memcached }}
+{{- $nginx := .Values.deathstarbench.images.nginx }}
+# DeathStarBench Social Network — official images + ConfigMaps from scripts/prepare_deathstarbench.sh
+---
+{{- range $db := list "social-graph-mongodb" "post-storage-mongodb" "user-timeline-mongodb" "url-shorten-mongodb" "user-mongodb" "media-mongodb" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $db }}
+  namespace: {{ $ns }}
+spec:
+  selector:
+    app: {{ $db }}
+  ports:
+    - port: 27017
+      targetPort: 27017
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $db }}
+  namespace: {{ $ns }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ $db }}
+  template:
+    metadata:
+      labels:
+        app: {{ $db }}
+    spec:
+      containers:
+        - name: mongo
+          image: {{ $mongo }}
+          ports:
+            - containerPort: 27017
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+{{- end }}
+{{- range $cache := list "social-graph-redis" "home-timeline-redis" "user-timeline-redis" "post-storage-memcached" "url-shorten-memcached" "user-memcached" "media-memcached" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $cache }}
+  namespace: {{ $ns }}
+spec:
+  selector:
+    app: {{ $cache }}
+  ports:
+    - port: {{ if hasSuffix "memcached" $cache }}11211{{ else }}6379{{ end }}
+      targetPort: {{ if hasSuffix "memcached" $cache }}11211{{ else }}6379{{ end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $cache }}
+  namespace: {{ $ns }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ $cache }}
+  template:
+    metadata:
+      labels:
+        app: {{ $cache }}
+    spec:
+      containers:
+        - name: cache
+          image: {{ if hasSuffix "memcached" $cache }}{{ $memcached }}{{ else }}{{ $redis }}{{ end }}
+          ports:
+            - containerPort: {{ if hasSuffix "memcached" $cache }}11211{{ else }}6379{{ end }}
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+---
+{{- end }}
+{{- $services := list
+  (list "social-graph-service" "SocialGraphService")
+  (list "compose-post-service" "ComposePostService")
+  (list "post-storage-service" "PostStorageService")
+  (list "user-timeline-service" "UserTimelineService")
+  (list "url-shorten-service" "UrlShortenService")
+  (list "user-service" "UserService")
+  (list "media-service" "MediaService")
+  (list "text-service" "TextService")
+  (list "unique-id-service" "UniqueIdService")
+  (list "user-mention-service" "UserMentionService")
+  (list "home-timeline-service" "HomeTimelineService")
+}}
+{{- range $svc := $services }}
+{{ include "dsb.microservice" (list $ (index $svc 0) (index $svc 1)) }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: social-network-nginx
+  namespace: {{ $ns }}
+spec:
+  type: ClusterIP
+  selector:
+    app: social-network-nginx
+  ports:
+    - port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: social-network-nginx
+  namespace: {{ $ns }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: social-network-nginx
+  template:
+    metadata:
+      labels:
+        app: social-network-nginx
+    spec:
+      containers:
+        - name: nginx
+          image: {{ $nginx }}
+          ports:
+            - containerPort: 8080
+          volumeMounts:
+            - name: nginx-conf
+              mountPath: /usr/local/openresty/nginx/conf/nginx.conf
+              subPath: nginx.conf
+            - name: nginx-conf
+              mountPath: /usr/local/openresty/nginx/jaeger-config.json
+              subPath: jaeger-config.json
+            - name: nginx-lua
+              mountPath: /usr/local/openresty/nginx/lua-scripts
+            - name: nginx-pages
+              mountPath: /usr/local/openresty/nginx/pages
+            - name: gen-lua
+              mountPath: /gen-lua
+            - name: lua-thrift
+              mountPath: /usr/local/openresty/lualib/thrift
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 60
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 10
+      volumes:
+        - name: nginx-conf
+          configMap:
+            name: dsb-nginx-conf
+        - name: nginx-lua
+          configMap:
+            name: dsb-nginx-lua
+        - name: nginx-pages
+          configMap:
+            name: dsb-nginx-pages
+        - name: gen-lua
+          configMap:
+            name: dsb-gen-lua
+            optional: true
+        - name: lua-thrift
+          configMap:
+            name: dsb-lua-thrift
+            optional: true
+{{- end }}
+{{- end }}

@@ -1,0 +1,17 @@
+experiment:
+  name: "Edge Node Failure"
+  description: "Single edge node failure with recovery"
+  duration_seconds: 900
+  workload_profile: constant
+  workload_params:
+    users: 100
+    spawn_rate: 10
+  chaos:
+    - type: node_failure
+      target: edge-2
+      start_after: 180
+      duration: 120
+      recovery: true
+  network_profile: default
+  services:
+    - online-boutique

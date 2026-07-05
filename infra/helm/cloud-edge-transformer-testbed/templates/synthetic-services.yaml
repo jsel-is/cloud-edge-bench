@@ -1,0 +1,211 @@
+{{- if .Values.synthetic.enabled }}
+{{- if .Values.synthetic.cpuBurn.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: synthetic-cpu-burn
+  namespace: {{ .Values.namespace.name }}
+  labels:
+    app: synthetic-cpu-burn
+spec:
+  replicas: {{ .Values.synthetic.cpuBurn.replicas }}
+  selector:
+    matchLabels:
+      app: synthetic-cpu-burn
+  template:
+    metadata:
+      labels:
+        app: synthetic-cpu-burn
+    spec:
+      containers:
+        - name: cpu-burn
+          image: cloud-edge-bench/cpu-burn:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          env:
+            - name: CPU_MODE
+              value: {{ .Values.synthetic.cpuBurn.mode }}
+          resources:
+            requests:
+              cpu: 250m
+              memory: 64Mi
+            limits:
+              cpu: "1"
+              memory: 128Mi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+            initialDelaySeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: synthetic-cpu-burn
+  namespace: {{ .Values.namespace.name }}
+spec:
+  selector:
+    app: synthetic-cpu-burn
+  ports:
+    - port: 8080
+{{- end }}
+{{- if .Values.synthetic.memoryStress.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: synthetic-memory-stress
+  namespace: {{ .Values.namespace.name }}
+spec:
+  replicas: {{ .Values.synthetic.memoryStress.replicas }}
+  selector:
+    matchLabels:
+      app: synthetic-memory-stress
+  template:
+    metadata:
+      labels:
+        app: synthetic-memory-stress
+    spec:
+      containers:
+        - name: memory-stress
+          image: cloud-edge-bench/memory-stress:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          env:
+            - name: MEMORY_TARGET_MB
+              value: "{{ .Values.synthetic.memoryStress.targetMb }}"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 200m
+              memory: 512Mi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: synthetic-memory-stress
+  namespace: {{ .Values.namespace.name }}
+spec:
+  selector:
+    app: synthetic-memory-stress
+  ports:
+    - port: 8080
+{{- end }}
+{{- if .Values.synthetic.networkGen.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: synthetic-network-gen
+  namespace: {{ .Values.namespace.name }}
+spec:
+  replicas: {{ .Values.synthetic.networkGen.replicas }}
+  selector:
+    matchLabels:
+      app: synthetic-network-gen
+  template:
+    metadata:
+      labels:
+        app: synthetic-network-gen
+    spec:
+      containers:
+        - name: network-gen
+          image: cloud-edge-bench/network-gen:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: synthetic-network-gen
+  namespace: {{ .Values.namespace.name }}
+spec:
+  selector:
+    app: synthetic-network-gen
+  ports:
+    - port: 8080
+{{- end }}
+{{- if .Values.synthetic.storageIo.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: synthetic-storage-io
+  namespace: {{ .Values.namespace.name }}
+spec:
+  replicas: {{ .Values.synthetic.storageIo.replicas }}
+  selector:
+    matchLabels:
+      app: synthetic-storage-io
+  template:
+    metadata:
+      labels:
+        app: synthetic-storage-io
+    spec:
+      containers:
+        - name: storage-io
+          image: cloud-edge-bench/storage-io:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: synthetic-storage-io
+  namespace: {{ .Values.namespace.name }}
+spec:
+  selector:
+    app: synthetic-storage-io
+  ports:
+    - port: 8080
+{{- end }}
+{{- end }}

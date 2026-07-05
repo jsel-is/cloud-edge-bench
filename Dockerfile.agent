@@ -1,0 +1,29 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY pyproject.toml README.md ./
+COPY common/ ./common/
+COPY telemetry/ ./telemetry/
+COPY storage/ ./storage/
+COPY controllers/ ./controllers/
+COPY external_agents/ ./external_agents/
+
+RUN pip install --no-cache-dir -e .
+
+ENV CEB_AGENT_HOST=0.0.0.0
+ENV CEB_AGENT_PORT=9002
+ENV CEB_AGENT_DEVICE=cpu
+ENV CEB_AGENT_OBS_DIM=256
+ENV CEB_DATA_DIR=/data
+
+EXPOSE 9002
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:9002/health')" || exit 1
+
+CMD ["python", "-m", "external_agents.dqn.main"]

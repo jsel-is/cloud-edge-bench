@@ -1,0 +1,19 @@
+experiment:
+  name: "Network Degradation"
+  description: "Progressive network quality degradation"
+  duration_seconds: 600
+  workload_profile: constant
+  workload_params:
+    users: 80
+    spawn_rate: 8
+  chaos:
+    - type: network_delay
+      target: edge
+      latency_ms: 200
+      jitter_ms: 50
+      loss_pct: 3.0
+      start_after: 60
+      duration: 420
+  network_profile: degraded
+  services:
+    - online-boutique
