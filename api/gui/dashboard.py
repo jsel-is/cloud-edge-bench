@@ -243,6 +243,11 @@ class DashboardService:
         }
 
     def _resolve_experiment(self, jobs: dict[str, dict[str, Any]]) -> tuple[str, ExperimentStatus]:
+        stopping = [job for job in jobs.values() if job.get("status") == "stopping"]
+        if stopping:
+            latest = max(stopping, key=lambda job: job.get("started_at", 0))
+            return latest.get("experiment_id", self.state.active_experiment_id), "stopped"
+
         running = [job for job in jobs.values() if job.get("status") == "running"]
         if running:
             latest = max(running, key=lambda job: job.get("started_at", 0))

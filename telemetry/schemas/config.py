@@ -12,6 +12,13 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(PROJECT_ROOT / ".env")
+except ImportError:
+    pass
+
 
 class NodeResources(BaseModel):
     cpu: str = "2"
@@ -138,7 +145,11 @@ class WorkloadConfig(BaseModel):
 
 
 class AppSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="CEB_", env_file=".env")
+    model_config = SettingsConfigDict(
+        env_prefix="CEB_",
+        env_file=".env",
+        extra="ignore",
+    )
 
     project_root: Path = PROJECT_ROOT
     data_dir: Path = PROJECT_ROOT / "storage"
@@ -152,6 +163,10 @@ class AppSettings(BaseSettings):
     device: str = "cpu"
     model_checkpoint: Path | None = None
     vpa_enabled: bool = False
+    llm_provider: str = "ollama"
+    llm_base_url: str = ""
+    llm_model: str = "llama3.2"
+    llm_timeout_seconds: float = 120.0
 
 
 @lru_cache

@@ -3,14 +3,16 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
+  .dark {
     --background: 220 13% 9%;
     --foreground: 210 15% 93%;
     --card: 220 12% 11%;
     --card-foreground: 210 15% 93%;
+    --surface: 220 11% 13%;
+    --surface-hover: 220 10% 16%;
     --muted: 220 10% 14%;
     --muted-foreground: 215 10% 55%;
-    --border: 220 9% 18%;
+    --border: 220 9% 20%;
     --radius: 0.5rem;
     --accent: 24 90% 55%;
     --accent-foreground: 0 0% 100%;
@@ -18,21 +20,52 @@
     --healthy: 142 55% 45%;
     --warning: 38 80% 50%;
     --critical: 0 65% 52%;
+    --glow-accent: 24 90% 55%;
+    --panel-shadow: 0 1px 0 hsl(220 9% 22% / 0.5);
+  }
+
+  .light {
+    --background: 210 20% 98%;
+    --foreground: 220 18% 14%;
+    --card: 0 0% 100%;
+    --card-foreground: 220 18% 14%;
+    --surface: 210 18% 96%;
+    --surface-hover: 210 16% 92%;
+    --muted: 210 16% 94%;
+    --muted-foreground: 215 12% 42%;
+    --border: 214 15% 86%;
+    --radius: 0.5rem;
+    --accent: 24 88% 48%;
+    --accent-foreground: 0 0% 100%;
+    --info: 217 85% 48%;
+    --healthy: 142 52% 36%;
+    --warning: 32 85% 42%;
+    --critical: 0 62% 46%;
+    --glow-accent: 24 88% 48%;
+    --panel-shadow: 0 1px 3px hsl(220 18% 14% / 0.06);
   }
 
   * {
     border-color: hsl(var(--border));
   }
 
+  html {
+    @apply scroll-smooth;
+  }
+
   body {
-    @apply bg-background text-foreground font-sans antialiased;
+    @apply bg-background text-foreground font-sans antialiased transition-colors duration-300;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 }
 
-@layer utilities {
+@layer components {
   .panel {
-    @apply rounded-lg border border-border bg-card;
+    @apply rounded-lg border border-border bg-card shadow-panel transition-all duration-200;
+  }
+
+  .panel-interactive {
+    @apply panel hover:border-accent/25 hover:shadow-panel-hover;
   }
 
   .panel-header {
@@ -54,10 +87,53 @@
   .metric-sub {
     @apply text-xs text-muted-foreground;
   }
+
+  .nav-pill-active {
+    @apply bg-accent/10 text-foreground shadow-sm;
+  }
+
+  .kpi-accent-strip {
+    @apply absolute left-0 top-0 h-full w-1 rounded-l-lg opacity-80 transition-opacity duration-200 group-hover:opacity-100;
+  }
+
+  .status-pulse {
+    @apply relative;
+  }
+
+  .status-pulse::after {
+    content: "";
+    @apply absolute inset-0 rounded-full animate-ping bg-current opacity-40;
+  }
+}
+
+@layer utilities {
+  .shadow-panel {
+    box-shadow: var(--panel-shadow);
+  }
+
+  .shadow-panel-hover {
+    box-shadow: var(--panel-shadow), 0 0 0 1px hsl(var(--accent) / 0.08);
+  }
+
+  .text-gradient-accent {
+    @apply bg-gradient-to-r from-accent to-info bg-clip-text text-transparent;
+  }
+
+  .bg-surface {
+    background-color: hsl(var(--surface));
+  }
+
+  .bg-surface-hover {
+    background-color: hsl(var(--surface-hover));
+  }
+
+  .border-accent-glow {
+    box-shadow: 0 0 0 1px hsl(var(--accent) / 0.2);
+  }
 }
 
 .react-flow__node {
-  transition: transform 0.25s ease, opacity 0.25s ease;
+  transition: transform 0.25s ease, opacity 0.25s ease, box-shadow 0.25s ease;
 }
 
 .react-flow__edge-path {
@@ -68,13 +144,28 @@
   background: hsl(var(--card)) !important;
   border-color: hsl(var(--border)) !important;
   fill: hsl(var(--foreground)) !important;
-  box-shadow: none !important;
+  box-shadow: var(--panel-shadow) !important;
+  transition: background 0.15s ease !important;
 }
 
 .react-flow__controls-button:hover {
-  background: hsl(var(--muted)) !important;
+  background: hsl(var(--surface-hover)) !important;
 }
 
 .react-flow__minimap {
   background: hsl(var(--card)) !important;
+  border: 1px solid hsl(var(--border)) !important;
+  border-radius: var(--radius) !important;
+}
+
+/* Recharts tooltip theming */
+.recharts-default-tooltip {
+  background: hsl(var(--card)) !important;
+  border: 1px solid hsl(var(--border)) !important;
+  border-radius: var(--radius) !important;
+  box-shadow: var(--panel-shadow) !important;
+}
+
+.recharts-tooltip-label {
+  color: hsl(var(--foreground)) !important;
 }

@@ -39,6 +39,7 @@ dependencies = [
     "structlog>=24.1.0",
     "tenacity>=8.2.0",
     "schedule>=1.2.1",
+    "matplotlib>=3.8.0",
 ]
 
 [project.optional-dependencies]
@@ -57,6 +58,7 @@ cett-api = "api.main:run_server"
 cett-experiment = "experiments.runner:main"
 cett-gui = "api.gui.app:main"
 cett-agent = "external_agents.dqn.main:main"
+cett-mind-offline = "external_agents.mind_offline.main:main"
 
 [tool.setuptools.packages.find]
 where = ["."]

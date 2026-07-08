@@ -52,3 +52,15 @@ export function exportCsv(filename: string, rows: Record<string, unknown>[]) {
   link.click();
   URL.revokeObjectURL(url);
 }
+
+export async function downloadResponseFile(response: Response, fallbackName: string) {
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const match = disposition.match(/filename="?([^"]+)"?/);
+  link.download = match?.[1] ?? fallbackName;
+  link.click();
+  URL.revokeObjectURL(url);
+}

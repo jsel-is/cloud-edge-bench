@@ -19,11 +19,24 @@ from controllers.catalog import CONTROLLER_CATALOG, get_controller
 from controllers.encoding import ObservationEncoder
 from controllers.executor import KubernetesScalingExecutor
 from controllers.safety import SafetyValidator, resolve_replicas
+from controllers.scaling import (
+    desired_replicas_from_utilization,
+    resolve_utilization_scaling,
+    service_util_pct,
+)
 from controllers.targets import resolve_target_services, service_load_summary
 from controllers.workloads import list_workload_catalog, normalize_workload_ids
 from controllers.types import ActionRecord, ControllerAction, Observation
 from storage.controller_io import ControllerStorage
-from storage.metrics import compute_success_rate, compute_latency, sla_status
+from storage.experiment_runtime import read_experiment_runtime
+from storage.metrics import (
+    build_node_utilization,
+    compute_success_rate,
+    compute_latency,
+    sla_status,
+    summarize_cluster_utilization,
+)
+from external_agents.dqn.reward import reward_from_observation
 from telemetry.collectors.collector import TelemetryCollector
 from telemetry.collectors.workload_view import ClusterWorkloadInspector
 
@@ -227,6 +240,12 @@ class ControllerManager:
         max_r = int(config.get("max_replicas", 10))
         if min_r > max_r:
             errors.append("min_replicas cannot exceed max_replicas")
+        scaling_policy = str(config.get("scaling_policy", "step"))
+        if scaling_policy not in {"step", "utilization"}:
+            errors.append(f"Unsupported scaling_policy: {scaling_policy}")
+        target_util = float(config.get("target_cpu_util_pct", 70))
+        if scaling_policy == "utilization" and not (1 <= target_util <= 100):
+            errors.append("target_cpu_util_pct must be between 1 and 100")
         if errors:
             self.validation_errors.extend(errors)
             for err in errors:
@@ -322,7 +341,51 @@ class ControllerManager:
         current = self.executor.get_replicas(namespace, action.target_service)
         min_r = int(config.get("min_replicas", 1))
         max_r = int(config.get("max_replicas", 10))
-        new_replicas = resolve_replicas(action, current, min_r, max_r)
+        scaling_policy = str(config.get("scaling_policy", "step"))
+
+        if scaling_policy == "utilization":
+            util_pct = service_util_pct(observation.observation, action.target_service)
+            target_util = float(config.get("target_cpu_util_pct", 70))
+            new_replicas, effective_action = resolve_utilization_scaling(
+                action,
+                current,
+                util_pct,
+                target_util,
+                min_r,
+                max_r,
+            )
+            if effective_action == "set_replicas":
+                action = ControllerAction(
+                    action="set_replicas",
+                    target_service=action.target_service,
+                    replicas=new_replicas,
+                    confidence=action.confidence,
+                    metadata={
+                        **action.metadata,
+                        "scaling_policy": "utilization",
+                        "util_pct": round(util_pct, 2),
+                        "target_util_pct": target_util,
+                        "desired_from_util": new_replicas,
+                    },
+                )
+            else:
+                new_replicas = current
+                action = ControllerAction(
+                    action="maintain",
+                    target_service=action.target_service,
+                    confidence=action.confidence,
+                    metadata={
+                        **action.metadata,
+                        "scaling_policy": "utilization",
+                        "util_pct": round(util_pct, 2),
+                        "target_util_pct": target_util,
+                        "desired_from_util": desired_replicas_from_utilization(
+                            current, util_pct, target_util, min_r, max_r
+                        ),
+                    },
+                )
+        else:
+            new_replicas = resolve_replicas(action, current, min_r, max_r)
 
         validation = self.safety.validate(
             action,
@@ -353,9 +416,10 @@ class ControllerManager:
             elif not dry_run and exec_result.accepted:
                 self.safety.record_applied(action.target_service)
 
-        reward_preview = self._reward_preview(success, latency_ms, accepted)
+        reward_preview = self._reward_preview(observation.observation, action.action, accepted)
 
         ts = time.time()
+        context = self._action_context(ts, workloads, telemetry)
         self.last_decision_time = ts
         self.monitor.update(
             {
@@ -391,9 +455,42 @@ class ControllerManager:
             sla_status=str(success.get("sla_status", "healthy")),
             mode=self.mode,
             reward_preview=reward_preview,
+            experiment_running=context["experiment_running"],
+            experiment_id=context["experiment_id"],
+            experiment_status=context["experiment_status"],
+            cluster_cpu_avg_pct=context["cluster_cpu_avg_pct"],
+            cluster_memory_avg_pct=context["cluster_memory_avg_pct"],
+            cluster_network_avg_pct=context["cluster_network_avg_pct"],
+            cluster_peak_util_pct=context["cluster_peak_util_pct"],
+            node_count=context["node_count"],
+            node_utilization_json=context["node_utilization_json"],
         )
         self.storage.append_action(record.to_row(), dry_run=dry_run)
         self._persist()
+
+    def _action_context(
+        self,
+        timestamp: float,
+        workloads: dict[str, Any],
+        telemetry: dict[str, Any],
+    ) -> dict[str, Any]:
+        runtime = read_experiment_runtime(self.storage.base_dir)
+        status = str(runtime.get("status", "idle"))
+        experiment_id = str(runtime.get("experiment_id", ""))
+        try:
+            graph_dict = self._get_observation_encoder().build_graph(telemetry).to_dict()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("action_context_graph_failed", error=str(exc))
+            graph_dict = {}
+
+        node_rows = build_node_utilization(timestamp, workloads, graph_dict, telemetry)
+        summary = summarize_cluster_utilization(node_rows)
+        return {
+            "experiment_running": status in {"running", "stopping"},
+            "experiment_id": experiment_id,
+            "experiment_status": status,
+            **summary,
+        }
 
     async def _build_observation(
         self,
@@ -428,6 +525,21 @@ class ControllerManager:
                 "sla": sla,
             },
         }
+        try:
+            graph_dict = self._get_observation_encoder().build_graph(telemetry).to_dict()
+        except Exception:  # noqa: BLE001
+            graph_dict = {}
+        node_rows = build_node_utilization(time.time(), workloads, graph_dict, telemetry)
+        observation_body["metadata"]["nodes"] = [
+            {
+                "name": row["node_name"],
+                "cpu_capacity": 100.0,
+                "cpu_used": row["cpu_utilization_pct"],
+                "mem_capacity": 100.0,
+                "mem_used": row["memory_utilization_pct"],
+            }
+            for row in node_rows
+        ]
         if obs_type == "embedding":
             try:
                 vector, enc_meta = self._get_observation_encoder().encode_embedding(telemetry)
@@ -474,6 +586,8 @@ class ControllerManager:
                 "target_services": services,
                 "min_replicas": min_r,
                 "max_replicas": max_r,
+                "scaling_policy": str(config.get("scaling_policy", "step")),
+                "target_cpu_util_pct": float(config.get("target_cpu_util_pct", 70)),
                 "allowed_actions": ["scale_up", "scale_down", "maintain", "set_replicas"],
             },
         )
@@ -512,12 +626,12 @@ class ControllerManager:
             vals.append(0.0)
         return vals[:target_dim]
 
-    def _reward_preview(self, success: dict[str, Any], latency_ms: float, accepted: bool) -> float:
-        base = float(success.get("success_pct", 100)) / 100
-        penalty = min(0.5, latency_ms / 5000)
+    def _reward_preview(self, observation: dict[str, Any], action_name: str, accepted: bool) -> float:
+        action_idx = {"scale_down": 0, "maintain": 1, "scale_up": 2}.get(action_name, 1)
+        reward = reward_from_observation(observation, action_idx)
         if not accepted:
-            base -= 0.2
-        return round(max(-1.0, min(1.0, base - penalty)), 3)
+            reward -= 0.2
+        return round(reward, 3)
 
     def snapshot(self) -> dict[str, Any]:
         agent_training = self._agent_training_info()

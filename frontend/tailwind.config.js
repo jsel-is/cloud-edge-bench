@@ -30,6 +30,10 @@ export default {
           DEFAULT: "hsl(var(--accent))",
           foreground: "hsl(var(--accent-foreground))",
         },
+        surface: {
+          DEFAULT: "hsl(var(--surface))",
+          hover: "hsl(var(--surface-hover))",
+        },
       },
       borderRadius: {
         lg: "var(--radius)",
@@ -38,10 +42,12 @@ export default {
       },
       boxShadow: {
         none: "none",
+        panel: "var(--panel-shadow)",
       },
       animation: {
         "fade-in": "fadeIn 0.35s ease-out",
         "slide-up": "slideUp 0.35s ease-out",
+        "pulse-subtle": "pulseSubtle 2s ease-in-out infinite",
       },
       keyframes: {
         fadeIn: {
@@ -51,6 +57,10 @@ export default {
         slideUp: {
           "0%": { opacity: "0", transform: "translateY(8px)" },
           "100%": { opacity: "1", transform: "translateY(0)" },
+        },
+        pulseSubtle: {
+          "0%, 100%": { opacity: "1" },
+          "50%": { opacity: "0.75" },
         },
       },
     },

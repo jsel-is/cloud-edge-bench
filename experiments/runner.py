@@ -13,6 +13,7 @@ from experiments.workload import WorkloadGenerator
 from graph_builder.topology import GraphBuilder
 from common.logging import configure_logging, get_logger
 from storage.manager import StorageManager
+from storage.experiment_runtime import set_experiment_runtime
 from storage.metrics import extract_experiment_sample
 from telemetry.collectors.collector import TelemetryCollector
 from telemetry.collectors.workload_view import ClusterWorkloadInspector
@@ -47,6 +48,17 @@ class ExperimentRunner:
     def clear_stop(self) -> None:
         self._cancel_requested = False
 
+    async def _interruptible_sleep(self, seconds: float) -> bool:
+        """Sleep in short slices; return True when stop was requested."""
+        if seconds <= 0:
+            return self._cancel_requested
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            if self._cancel_requested:
+                return True
+            await asyncio.sleep(min(0.5, deadline - time.time()))
+        return self._cancel_requested
+
     def list_experiments(self) -> dict[str, ExperimentScenario]:
         """Return all available experiment scenarios."""
         return self.experiments.experiments
@@ -71,6 +83,7 @@ class ExperimentRunner:
         )
 
         self.clear_stop()
+        set_experiment_runtime(experiment_id, "running", base_dir=self.storage.base_dir)
         self.storage.begin_experiment_metrics(experiment_id)
         start_time = time.time()
         samples: list[dict[str, Any]] = []
@@ -89,9 +102,11 @@ class ExperimentRunner:
             )
         )
 
-        await asyncio.sleep(warmup)
+        if await self._interruptible_sleep(warmup):
+            cancelled = True
+            logger.info("experiment_stop_requested", id=experiment_id, phase="warmup")
 
-        while (time.time() - start_time) < duration:
+        while not cancelled and (time.time() - start_time) < duration:
             if self._cancel_requested:
                 cancelled = True
                 logger.info("experiment_stop_requested", id=experiment_id)
@@ -99,6 +114,11 @@ class ExperimentRunner:
 
             ts = time.time()
             telemetry = await self.collector.collect_all()
+            if self._cancel_requested:
+                cancelled = True
+                logger.info("experiment_stop_requested", id=experiment_id, phase="collect")
+                break
+
             workloads = await self.workload_inspector.get_workload_snapshot()
             graph = self.graph_builder.build_from_telemetry(telemetry)
             graph_dict = graph.snapshot.to_dict()
@@ -107,10 +127,20 @@ class ExperimentRunner:
             self.storage.append_experiment_metrics(experiment_id, sample)
             samples.append(sample["sample_summary"])
 
-            await asyncio.sleep(interval)
+            if await self._interruptible_sleep(interval):
+                cancelled = True
+                logger.info("experiment_stop_requested", id=experiment_id, phase="interval")
+                break
 
         self.workload.stop()
-        workload_summary = await workload_task
+        if cancelled and not workload_task.done():
+            workload_task.cancel()
+            try:
+                workload_summary = await workload_task
+            except asyncio.CancelledError:
+                workload_summary = {"stopped": True, "requests_total": 0}
+        else:
+            workload_summary = await workload_task
 
         chaos_applied: list[str] = []
         if chaos_task:
@@ -143,6 +173,11 @@ class ExperimentRunner:
             id=experiment_id,
             samples=len(samples),
             elapsed=round(elapsed, 1),
+        )
+        set_experiment_runtime(
+            experiment_id,
+            "stopped" if cancelled else "completed",
+            base_dir=self.storage.base_dir,
         )
         return summary
 

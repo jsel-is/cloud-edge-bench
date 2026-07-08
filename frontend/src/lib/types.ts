@@ -158,6 +158,8 @@ export interface ControllerConfig {
   target_services?: string[];
   min_replicas?: number;
   max_replicas?: number;
+  scaling_policy?: "step" | "utilization";
+  target_cpu_util_pct?: number;
   timeout_ms?: number;
   fallback_policy?: string;
   cooldown_seconds?: number;
@@ -236,4 +238,86 @@ export interface AgentTrainingInfo {
     last_loss: number | null;
     device: string;
   };
+}
+
+export interface DatasetItem {
+  id: string;
+  label: string;
+  files: string[];
+}
+
+export interface DatasetGroup {
+  id: "experiments" | "controllers" | "telemetry" | "offline_training";
+  name: string;
+  items?: DatasetItem[];
+  files?: string[];
+}
+
+export interface DatasetCatalog {
+  groups: DatasetGroup[];
+}
+
+export interface DatasetPayload {
+  group: string;
+  item: string | null;
+  file: string;
+  path: string;
+  columns: string[];
+  rows: Record<string, string>[];
+  row_count: number;
+  truncated: boolean;
+}
+
+export type RemediationActionType =
+  | "scale_up"
+  | "scale_down"
+  | "maintain"
+  | "inspect"
+  | "stop_experiment"
+  | "operational";
+
+export interface Remediation {
+  id: string;
+  title: string;
+  reason: string;
+  action_type: RemediationActionType | string;
+  target_service: string;
+  confidence: number;
+  manual_steps: string[];
+}
+
+export interface AdvisorAnalysis {
+  summary: string;
+  severity: "healthy" | "warning" | "critical";
+  remediations: Remediation[];
+  provider: string;
+  model: string;
+  fallback: boolean;
+}
+
+export interface AdvisorHealth {
+  provider: string;
+  base_url: string;
+  model: string;
+  timeout_seconds: number;
+  reachable: boolean;
+  error?: string;
+  models?: string[];
+  managed?: boolean;
+  pid?: number | null;
+}
+
+export interface AdvisorOllamaStatus {
+  reachable: boolean;
+  managed: boolean;
+  pid: number | null;
+  binary: string | null;
+  error?: string;
+}
+
+export interface AdvisorChatMessage {
+  role: "user" | "assistant";
+  content: string;
+  analysis?: AdvisorAnalysis;
+  timestamp: number;
 }

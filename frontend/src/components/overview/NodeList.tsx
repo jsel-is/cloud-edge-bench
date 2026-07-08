@@ -55,10 +55,10 @@ function NodeCard({
       type="button"
       onClick={onClick}
       className={cn(
-        "w-full rounded-md border px-3 py-2.5 text-left transition-colors",
+        "w-full rounded-md border px-3 py-2.5 text-left transition-all duration-200",
         selected
-          ? "border-accent/40 bg-accent/5"
-          : "border-border bg-background hover:border-border hover:bg-muted/40",
+          ? "border-accent/50 bg-accent/10 shadow-panel-hover scale-[1.01]"
+          : "border-border bg-surface/50 hover:border-info/30 hover:bg-surface-hover hover:shadow-sm",
       )}
     >
       <div className="flex items-start justify-between gap-2">

@@ -12,7 +12,7 @@ const badgeVariants = cva(
         warning: "border-warning/25 bg-warning/10 text-warning",
         critical: "border-critical/25 bg-critical/10 text-critical",
         info: "border-info/25 bg-info/10 text-info",
-        running: "border-info/30 bg-info/10 text-info",
+        running: "border-info/30 bg-info/10 text-info animate-pulse-subtle",
         selected: "border-accent/30 bg-accent/10 text-accent",
         cloud: "border-info/25 bg-info/10 text-info",
         edge: "border-border bg-muted text-foreground",

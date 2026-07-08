@@ -141,3 +141,14 @@ class DuelingDDQNAgent:
         self.optimizer.load_state_dict(checkpoint["optimizer"])
         self.epsilon = float(checkpoint.get("epsilon", self.epsilon))
         self.steps = int(checkpoint.get("steps", 0))
+
+    def reset(self) -> None:
+        """Reinitialize policy, replay memory, and exploration (ε=1)."""
+        self.epsilon = 1.0
+        self.steps = 0
+        self.last_loss = None
+        self.memory.clear()
+        self.policy_net = DuelingDQN(self.obs_dim, self.act_dim).to(self.device)
+        self.target_net = DuelingDQN(self.obs_dim, self.act_dim).to(self.device)
+        self.optimizer = optim.Adam(self.policy_net.parameters(), lr=self.lr)
+        self.update_target_network()

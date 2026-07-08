@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import atexit
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -87,6 +88,27 @@ def _save_checkpoint() -> None:
     _agent.save(str(_checkpoint_path()))
 
 
+def _archive_checkpoint(path: Path) -> str | None:
+    if not path.exists():
+        return None
+    backup_dir = _checkpoint_dir() / "backups"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    ts = time.strftime("%Y%m%d_%H%M%S")
+    backup_path = backup_dir / f"checkpoint_before_reset_{ts}.pt"
+    backup_path.write_bytes(path.read_bytes())
+    path.unlink(missing_ok=True)
+    return str(backup_path)
+
+
+def _reset_agent_state() -> None:
+    global _prev_state, _prev_action, _target_service, _steps_since_target_sync
+    _agent.reset()
+    _prev_state = None
+    _prev_action = None
+    _target_service = "frontend"
+    _steps_since_target_sync = 0
+
+
 def _extract_state(payload: ActRequest) -> np.ndarray:
     obs = payload.observation
     embedding = obs.get("embedding")
@@ -144,6 +166,21 @@ def create_app() -> FastAPI:
         _save_checkpoint()
         path = _checkpoint_path()
         return {"saved": True, "path": str(path), "steps": _agent.steps}
+
+    @app.post("/checkpoint/reset")
+    def checkpoint_reset() -> dict[str, Any]:
+        archived = _archive_checkpoint(_checkpoint_path())
+        legacy = _legacy_checkpoint_path()
+        if legacy.exists():
+            legacy.unlink()
+        _reset_agent_state()
+        return {
+            "reset": True,
+            "epsilon": round(_agent.epsilon, 4),
+            "steps": _agent.steps,
+            "memory": len(_agent.memory),
+            "archived_checkpoint": archived,
+        }
 
     @app.post("/act")
     def act(payload: ActRequest) -> dict[str, Any]:

@@ -25,6 +25,15 @@ ACTION_HISTORY_FIELDS = [
     "sla_status",
     "mode",
     "reward_preview",
+    "experiment_running",
+    "experiment_id",
+    "experiment_status",
+    "cluster_cpu_avg_pct",
+    "cluster_memory_avg_pct",
+    "cluster_network_avg_pct",
+    "cluster_peak_util_pct",
+    "node_count",
+    "node_utilization_json",
 ]
 
 
@@ -48,6 +57,22 @@ class ControllerStorage:
             with path.open("w", encoding="utf-8", newline="") as handle:
                 writer = csv.DictWriter(handle, fieldnames=ACTION_HISTORY_FIELDS)
                 writer.writeheader()
+            return
+
+        with path.open(encoding="utf-8", newline="") as handle:
+            reader = csv.DictReader(handle)
+            existing_fields = list(reader.fieldnames or [])
+            rows = list(reader)
+
+        missing = [field for field in ACTION_HISTORY_FIELDS if field not in existing_fields]
+        if not missing:
+            return
+
+        with path.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=ACTION_HISTORY_FIELDS)
+            writer.writeheader()
+            for row in rows:
+                writer.writerow({field: row.get(field, "") for field in ACTION_HISTORY_FIELDS})
 
     def load_state(self) -> dict[str, Any]:
         if not self.state_path.exists():
@@ -62,9 +87,10 @@ class ControllerStorage:
 
     def append_action(self, row: dict[str, Any], dry_run: bool = False) -> None:
         path = self.dry_run_history_path if dry_run else self.action_history_path
+        self._ensure_action_csv(path)
         with path.open("a", encoding="utf-8", newline="") as handle:
             writer = csv.DictWriter(handle, fieldnames=ACTION_HISTORY_FIELDS, extrasaction="ignore")
-            writer.writerow(row)
+            writer.writerow({field: row.get(field, "") for field in ACTION_HISTORY_FIELDS})
 
     def append_validation_error(self, controller: str, message: str) -> None:
         exists = self.validation_errors_path.exists()

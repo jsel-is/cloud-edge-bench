@@ -13,7 +13,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import * as Tooltip from "@radix-ui/react-tooltip";
-import { formatDuration } from "@/lib/utils";
+import { formatDuration, cn } from "@/lib/utils";
 import type { ActiveJob, ExperimentInfo } from "@/lib/types";
 
 interface ExperimentsPageProps {
@@ -40,6 +40,7 @@ export function ExperimentsPage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isRunning = experimentStatus === "running";
+  const isStopping = activeJob?.status === "stopping";
 
   const handleRun = async (id: string) => {
     setBusy(true);
@@ -74,19 +75,25 @@ export function ExperimentsPage({
       )}
 
       {activeJob && (
-        <div className="panel flex items-center justify-between px-4 py-3">
+        <div className="panel-interactive flex items-center justify-between border-info/20 bg-info/5 px-4 py-3">
           <div>
             <p className="text-sm font-medium">{activeJob.name}</p>
             <p className="text-xs text-muted-foreground">
               {activeJob.progress.toFixed(0)}% · {formatDuration(Math.max(0, Date.now() / 1000 - activeJob.started_at))} elapsed
-              {isRunning && " · sending real HTTP traffic to experiment services"}
+              {isStopping && " · stopping…"}
+              {isRunning && !isStopping && " · sending real HTTP traffic to experiment services"}
             </p>
           </div>
-          {isRunning && (
+          {isRunning && !isStopping && (
             <Button variant="destructive" size="sm" disabled={busy} onClick={handleStop}>
               {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Square className="h-3.5 w-3.5" />}
               Stop
             </Button>
+          )}
+          {isStopping && (
+            <Badge variant="warning" className="shrink-0">
+              Stopping…
+            </Badge>
           )}
         </div>
       )}
@@ -108,13 +115,20 @@ export function ExperimentsPage({
           </TableHeader>
           <TableBody>
             {experiments.map((exp) => {
-              const running = activeJob?.experiment_id === exp.id && isRunning;
+              const running = activeJob?.experiment_id === exp.id && (isRunning || isStopping);
               return (
-                <TableRow key={exp.id} className="text-sm">
+                <TableRow
+                  key={exp.id}
+                  className={cn(
+                    "text-sm transition-colors",
+                    running && "bg-info/5",
+                    !running && "hover:bg-surface/80",
+                  )}
+                >
                   <TableCell className="font-medium">{exp.name}</TableCell>
                   <TableCell>
-                    <Badge variant={running ? "running" : "default"}>
-                      {running ? "running" : "idle"}
+                    <Badge variant={running ? (isStopping ? "warning" : "running") : "default"}>
+                      {running ? (isStopping ? "stopping" : "running") : "idle"}
                     </Badge>
                   </TableCell>
                   <TableCell className="tabular-nums">{formatExpDuration(exp.duration_seconds)}</TableCell>
@@ -139,8 +153,8 @@ export function ExperimentsPage({
                   <TableCell className="text-right">
                     <Button
                       size="sm"
-                      variant={running ? "secondary" : "outline"}
-                      disabled={busy || (isRunning && !running)}
+                      variant={running ? "accent" : "outline"}
+                      disabled={busy || isStopping || (isRunning && !running)}
                       onClick={() => handleRun(exp.id)}
                     >
                       {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}

@@ -125,6 +125,13 @@ const LIFECYCLE_ACTIONS = [
     icon: Save,
     variant: "outline" as const,
   },
+  {
+    id: "reset-agent",
+    label: "Reset Agent",
+    hint: "Fresh training: ε=1, empty replay, new weights",
+    icon: RotateCcw,
+    variant: "destructive" as const,
+  },
 ];
 
 function statusBadge(status: ControllerStatus) {
@@ -157,6 +164,10 @@ function summarizeAction(action: string, result: Record<string, unknown>): strin
       return result.saved
         ? `Checkpoint saved (${result.steps ?? "?"} steps)`
         : "Checkpoint save failed";
+    case "reset-agent":
+      return result.reset
+        ? `Agent reset (ε=${result.epsilon ?? "?"}, steps=${result.steps ?? 0})`
+        : "Agent reset failed";
     default:
       return "Done";
   }
@@ -408,7 +419,23 @@ export function ControllersPage({ data, clusterRows = [] }: ControllersPageProps
               </p>
             )}
             <Field label="min_replicas" value={String(draft.min_replicas ?? 1)} onChange={(v) => patchDraft({ min_replicas: Number(v) })} />
-            <Field label="max_replicas" value={String(draft.max_replicas ?? 10)} onChange={(v) => patchDraft({ max_replicas: Number(v) })} />
+            <Field label="max_replicas (K)" value={String(draft.max_replicas ?? 10)} onChange={(v) => patchDraft({ max_replicas: Number(v) })} />
+            <SelectField
+              label="scaling_policy"
+              value={draft.scaling_policy ?? "step"}
+              options={[
+                { value: "step", label: "step (±1 replica)" },
+                { value: "utilization", label: "utilization (1→K from load)" },
+              ]}
+              onChange={(v) => patchDraft({ scaling_policy: v as ControllerConfig["scaling_policy"] })}
+            />
+            {(draft.scaling_policy ?? "step") === "utilization" && (
+              <Field
+                label="target_cpu_util_pct"
+                value={String(draft.target_cpu_util_pct ?? 70)}
+                onChange={(v) => patchDraft({ target_cpu_util_pct: Number(v) })}
+              />
+            )}
             <Field label="timeout_ms" value={String(draft.timeout_ms ?? 1000)} onChange={(v) => patchDraft({ timeout_ms: Number(v) })} />
           </div>
           <Button
@@ -444,7 +471,8 @@ export function ControllersPage({ data, clusterRows = [] }: ControllersPageProps
                 (id === "start" && snapshot.mode === "active") ||
                 (id === "dry-run" && snapshot.mode === "dry-run") ||
                 (id === "stop" && snapshot.mode === "stopped") ||
-                (id === "save-checkpoint" && !isExternalAgent);
+                (id === "save-checkpoint" && !isExternalAgent) ||
+                (id === "reset-agent" && !isExternalAgent);
 
               return (
                 <div key={id} className="space-y-1">
@@ -576,6 +604,35 @@ function Field({
     <label className="block space-y-1">
       <span className="text-[11px] text-muted-foreground">{label}</span>
       <Input value={value} onChange={(e) => onChange(e.target.value)} className="h-8 text-sm" />
+    </label>
+  );
+}
+
+function SelectField({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (v: string) => void;
+}) {
+  return (
+    <label className="block space-y-1">
+      <span className="text-[11px] text-muted-foreground">{label}</span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-sm"
+      >
+        {options.map((opt) => (
+          <option key={opt.value} value={opt.value}>
+            {opt.label}
+          </option>
+        ))}
+      </select>
     </label>
   );
 }

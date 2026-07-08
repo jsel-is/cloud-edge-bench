@@ -37,12 +37,37 @@ fi
 
 if ! cluster_exists; then
     echo "Creating k3d cluster '${CLUSTER_NAME}' (1 server + ${AGENT_COUNT} agents)..."
-    k3d cluster create "${CLUSTER_NAME}" \
-        --agents "${AGENT_COUNT}" \
-        --api-port 6550 \
-        --k3s-arg "--disable=traefik@server:0" \
-        --wait \
-        --timeout 300s
+    K3D_API_PORT="${CEB_K3D_API_PORT:-6550}"
+    K3D_TIMEOUT="${CEB_K3D_TIMEOUT:-600s}"
+    K3D_IMAGE="${CEB_K3D_IMAGE:-rancher/k3s:v1.32.5-k3s1}"
+
+    K3D_ARGS=(
+        --agents "${AGENT_COUNT}"
+        --api-port "${K3D_API_PORT}"
+        --image "${K3D_IMAGE}"
+        --k3s-arg "--disable=traefik@server:0"
+        --wait
+        --timeout "${K3D_TIMEOUT}"
+    )
+
+    # Rootless Docker/Podman: kubelet needs user-namespace mode (see k3d.io advanced/podman).
+    if docker info 2>/dev/null | grep -qi rootless; then
+        echo "Rootless container runtime detected — enabling KubeletInUserNamespace."
+        K3D_ARGS+=(
+            --k3s-arg "--kubelet-arg=feature-gates=KubeletInUserNamespace=true@server:*"
+            --k3s-arg "--kubelet-arg=feature-gates=KubeletInUserNamespace=true@agent:*"
+            --k3s-arg "--kube-proxy-arg=conntrack-max-per-core=0@server:*"
+            --k3s-arg "--kube-proxy-arg=conntrack-max-per-core=0@agent:*"
+            --k3s-arg "--kubelet-arg=eviction-hard=nodefs.available<1%,imagefs.available<1%@server:*"
+            --k3s-arg "--kubelet-arg=eviction-hard=nodefs.available<1%,imagefs.available<1%@agent:*"
+            --k3s-arg "--kubelet-arg=eviction-soft=nodefs.available<1%,imagefs.available<1%@server:*"
+            --k3s-arg "--kubelet-arg=eviction-soft=nodefs.available<1%,imagefs.available<1%@agent:*"
+            --k3s-arg "--kubelet-arg=eviction-soft-grace-period=nodefs.available=0s,imagefs.available=0s@server:*"
+            --k3s-arg "--kubelet-arg=eviction-soft-grace-period=nodefs.available=0s,imagefs.available=0s@agent:*"
+        )
+    fi
+
+    k3d cluster create "${CLUSTER_NAME}" "${K3D_ARGS[@]}"
 fi
 
 echo "Switching kubectl context to ${K3D_CONTEXT}..."

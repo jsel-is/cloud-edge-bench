@@ -15,6 +15,8 @@ DEFAULT_RL_CONFIG = {
     "target_services": [],
     "min_replicas": 1,
     "max_replicas": 10,
+    "scaling_policy": "step",
+    "target_cpu_util_pct": 70,
     "timeout_ms": 1000,
     "fallback_policy": "maintain",
     "cooldown_seconds": 30,
@@ -67,6 +69,8 @@ CONTROLLER_CATALOG: list[ControllerDefinition] = [
             **DEFAULT_RL_CONFIG,
             "controller_name": "Dueling DDQN",
             "endpoint_url": "http://localhost:9002/act",
+            "scaling_policy": "utilization",
+            "target_cpu_util_pct": 70,
         },
     ),
     ControllerDefinition(

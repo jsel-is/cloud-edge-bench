@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import statistics
 from typing import Any, Literal
@@ -148,6 +149,47 @@ def build_node_utilization(
         )
     rows.sort(key=lambda row: row["node_name"])
     return rows
+
+
+def summarize_cluster_utilization(node_rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Aggregate node utilization rows into cluster-level metrics."""
+    if not node_rows:
+        return {
+            "cluster_cpu_avg_pct": 0.0,
+            "cluster_memory_avg_pct": 0.0,
+            "cluster_network_avg_pct": 0.0,
+            "cluster_peak_util_pct": 0.0,
+            "node_count": 0,
+            "node_utilization_json": "[]",
+        }
+
+    cpu_vals = [float(row["cpu_utilization_pct"]) for row in node_rows]
+    mem_vals = [float(row["memory_utilization_pct"]) for row in node_rows]
+    net_vals = [float(row["network_utilization_pct"]) for row in node_rows]
+    peak_vals = [
+        max(float(row["cpu_utilization_pct"]), float(row["memory_utilization_pct"]))
+        for row in node_rows
+    ]
+    compact_nodes = [
+        {
+            "name": row["node_name"],
+            "tier": row["tier"],
+            "cpu_pct": row["cpu_utilization_pct"],
+            "memory_pct": row["memory_utilization_pct"],
+            "network_util_pct": row["network_utilization_pct"],
+            "utilization": max(row["cpu_utilization_pct"], row["memory_utilization_pct"]),
+            "pods": row["pod_count"],
+        }
+        for row in node_rows
+    ]
+    return {
+        "cluster_cpu_avg_pct": round(sum(cpu_vals) / len(cpu_vals), 1),
+        "cluster_memory_avg_pct": round(sum(mem_vals) / len(mem_vals), 1),
+        "cluster_network_avg_pct": round(sum(net_vals) / len(net_vals), 1),
+        "cluster_peak_util_pct": round(max(peak_vals), 1),
+        "node_count": len(node_rows),
+        "node_utilization_json": json.dumps(compact_nodes, separators=(",", ":")),
+    }
 
 
 def build_replica_utilization(

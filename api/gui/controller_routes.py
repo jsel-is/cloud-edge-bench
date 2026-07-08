@@ -38,6 +38,8 @@ class ConfigUpdate(BaseModel):
     target_services: list[str] | None = None
     min_replicas: int | None = None
     max_replicas: int | None = None
+    scaling_policy: str | None = None
+    target_cpu_util_pct: float | None = None
     timeout_ms: int | None = None
     fallback_policy: str | None = None
     cooldown_seconds: int | None = None
@@ -129,6 +131,23 @@ def register_controller_routes(router: APIRouter | None = None) -> APIRouter:
                 return JSONResponse(resp.json())
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(status_code=502, detail=f"Agent checkpoint save failed: {exc}") from exc
+
+    @target.post("/reset-agent")
+    async def reset_agent_checkpoint() -> JSONResponse:
+        definition = get_controller(manager.selected_id)
+        if definition is None or definition.adapter != "external_http":
+            raise HTTPException(status_code=400, detail="Selected controller is not an external agent")
+        config = manager.configs.get(manager.selected_id, {})
+        base = str(config.get("endpoint_url", "")).rsplit("/", 1)[0]
+        import httpx
+
+        try:
+            with httpx.Client(timeout=5.0) as client:
+                resp = client.post(f"{base}/checkpoint/reset")
+                resp.raise_for_status()
+                return JSONResponse(resp.json())
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=502, detail=f"Agent reset failed: {exc}") from exc
 
     @target.post("/reset")
     async def reset() -> JSONResponse:

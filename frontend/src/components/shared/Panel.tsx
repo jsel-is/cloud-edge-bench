@@ -11,6 +11,7 @@ interface PanelProps {
   className?: string;
   children: React.ReactNode;
   noPadding?: boolean;
+  fill?: boolean;
 }
 
 export function Panel({
@@ -22,9 +23,16 @@ export function Panel({
   className,
   children,
   noPadding,
+  fill,
 }: PanelProps) {
   return (
-    <section className={cn("panel flex flex-col animate-fade-in", className)}>
+    <section
+      className={cn(
+        "panel-interactive flex flex-col animate-fade-in",
+        fill && "min-h-0 flex-1 overflow-hidden",
+        className,
+      )}
+    >
       <header className="panel-header min-h-[52px]">
         <div className="min-w-0 space-y-0.5">
           <h2 className="text-sm font-medium text-foreground">{title}</h2>
@@ -44,7 +52,15 @@ export function Panel({
           )}
         </div>
       </header>
-      <div className={cn(!noPadding && "panel-body flex-1")}>{children}</div>
+      <div
+        className={cn(
+          !noPadding && "panel-body flex-1",
+          fill && "min-h-0 flex-1 overflow-hidden",
+          fill && noPadding && "flex flex-col",
+        )}
+      >
+        {children}
+      </div>
     </section>
   );
 }
@@ -56,11 +72,26 @@ interface KpiCardProps {
   secondary?: React.ReactNode;
   footer?: React.ReactNode;
   className?: string;
+  accentColor?: string;
 }
 
-export function KpiCard({ title, subtitle, primary, secondary, footer, className }: KpiCardProps) {
+export function KpiCard({
+  title,
+  subtitle,
+  primary,
+  secondary,
+  footer,
+  className,
+  accentColor = "hsl(var(--info))",
+}: KpiCardProps) {
   return (
-    <div className={cn("panel p-4 animate-slide-up", className)}>
+    <div
+      className={cn(
+        "group relative overflow-hidden panel-interactive p-4 animate-slide-up cursor-default",
+        className,
+      )}
+    >
+      <div className="kpi-accent-strip" style={{ backgroundColor: accentColor }} />
       <p className="metric-label">{title}</p>
       <p className="mt-1 text-xs text-muted-foreground">{subtitle}</p>
       <div className="mt-3 flex items-end justify-between gap-3">

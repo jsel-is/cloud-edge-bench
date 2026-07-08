@@ -28,6 +28,7 @@ export function KpiRow({ data }: KpiRowProps) {
       <KpiCard
         title="Node Utilization"
         subtitle="Cluster aggregate"
+        accentColor="hsl(var(--info))"
         primary={
           <div className="space-y-1">
             <p className="metric-value">
@@ -63,6 +64,7 @@ export function KpiRow({ data }: KpiRowProps) {
               ? "HTTP probe (frontend)"
               : "Prometheus telemetry"
         }
+        accentColor="hsl(var(--warning))"
         primary={
           <div className="space-y-1">
             <p className="metric-value">
@@ -98,6 +100,7 @@ export function KpiRow({ data }: KpiRowProps) {
       <KpiCard
         title="Success Rate"
         subtitle="SLA compliance"
+        accentColor="hsl(var(--healthy))"
         primary={
           <div className="space-y-1">
             <p className={cn("metric-value", slaColor(success?.sla_status ?? "healthy"))}>
@@ -139,6 +142,7 @@ function ControllerKpi({ controllers }: { controllers?: ControllerSnapshot }) {
     <KpiCard
       title="Current Controller"
       subtitle={controllers?.mode ?? "stopped"}
+      accentColor="hsl(var(--accent))"
       primary={
         <div className="space-y-1">
           <p className="text-lg font-semibold tracking-tight">{name}</p>

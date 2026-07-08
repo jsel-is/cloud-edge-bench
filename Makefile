@@ -1,4 +1,4 @@
-.PHONY: install lint test api gui gui-dev gui-build agent deploy-agent deploy-local deploy-monitoring deploy-workloads experiment clean port-forward bootstrap cleanup format
+.PHONY: install lint test api gui gui-dev gui-build agent agent-reset agent-day agent-day-bg agent-12h agent-12h-bg train-mind-offline deploy-agent deploy-local deploy-monitoring deploy-workloads experiment clean port-forward bootstrap cleanup format
 
 PYTHON ?= python3.11
 VENV ?= .venv
@@ -35,6 +35,24 @@ gui-build:
 
 agent:
 	CEB_AGENT_PORT=$${CEB_AGENT_PORT:-9002} $(PY) -m external_agents.dqn.main
+
+agent-reset:
+	bash scripts/reset_agent.sh
+
+agent-day:
+	bash scripts/run_agent_day.sh
+
+agent-day-bg:
+	bash scripts/run_agent_day.sh --detach
+
+agent-12h:
+	bash scripts/run_agent_12h.sh
+
+agent-12h-bg:
+	bash scripts/run_agent_12h.sh --detach
+
+train-mind-offline:
+	bash scripts/train_mind_offline.sh
 
 deploy-agent:
 	bash scripts/deploy_agent.sh

@@ -11,15 +11,18 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 from starlette.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from api.gui.controller_routes import get_controller_manager, register_controller_routes
 from api.gui.dashboard import DashboardService
+from api.gui.datasets import DatasetService
 from api.gui.graph_format import graph_to_vis_format
 from common.logging import configure_logging, get_logger
 from experiments.runner import EXPERIMENT_ALIASES, ExperimentRunner
 from graph_builder.topology import GraphBuilder
+from storage.experiment_runtime import set_experiment_runtime
 from telemetry.collectors.collector import TelemetryCollector
 from telemetry.collectors.workload_view import ClusterWorkloadInspector
 from experiments.focus import describe_experiment_focus
@@ -36,13 +39,21 @@ _ws_clients: set[WebSocket] = set()
 _frontend_dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 
+class AdvisorAnalyzeRequest(BaseModel):
+    message: str = ""
+
+
+class AdvisorModelRequest(BaseModel):
+    model: str
+
+
 def _resolve_experiment_id(experiment_id: str) -> str:
     return EXPERIMENT_ALIASES.get(experiment_id, experiment_id)
 
 
 def _job_progress(job: dict[str, Any]) -> float:
     status = job.get("status")
-    if status == "running":
+    if status in {"running", "stopping"}:
         duration = job.get("duration_seconds") or 1
         elapsed = time.time() - job.get("started_at", time.time())
         return round(min(100.0, max(0.0, (elapsed / duration) * 100)), 1)
@@ -66,11 +77,13 @@ def _format_job(job_id: str, job: dict[str, Any]) -> dict[str, Any]:
 
 
 def _active_job() -> dict[str, Any] | None:
-    running = [
-        (job_id, job) for job_id, job in _jobs.items() if job.get("status") == "running"
+    active = [
+        (job_id, job)
+        for job_id, job in _jobs.items()
+        if job.get("status") in {"running", "stopping"}
     ]
-    if running:
-        job_id, job = max(running, key=lambda item: item[1].get("started_at", 0))
+    if active:
+        job_id, job = max(active, key=lambda item: item[1].get("started_at", 0))
         return _format_job(job_id, job)
     return None
 
@@ -104,6 +117,7 @@ def create_gui_app() -> FastAPI:
     _workload_inspector = ClusterWorkloadInspector(namespace="cloud-edge-bench")
     _dashboard = DashboardService(workload_inspector=_workload_inspector)
     _runner = ExperimentRunner()
+    _datasets = DatasetService()
     application.include_router(register_controller_routes())
 
     application.add_middleware(
@@ -148,7 +162,7 @@ def create_gui_app() -> FastAPI:
         if resolved not in _runner.list_experiments():
             raise HTTPException(status_code=404, detail=f"Unknown experiment: {experiment_id}")
 
-        if any(job.get("status") == "running" for job in _jobs.values()):
+        if any(job.get("status") in {"running", "stopping"} for job in _jobs.values()):
             raise HTTPException(status_code=409, detail="An experiment is already running")
 
         scenario = _runner.list_experiments()[resolved]
@@ -160,6 +174,7 @@ def create_gui_app() -> FastAPI:
             "started_at": time.time(),
             "duration_seconds": scenario.duration_seconds,
         }
+        set_experiment_runtime(resolved, "running")
         _dashboard.set_experiment(resolved, "running")
 
         def _run_in_thread() -> None:
@@ -179,6 +194,7 @@ def create_gui_app() -> FastAPI:
             except Exception as exc:
                 _jobs[job_id]["status"] = "failed"
                 _jobs[job_id]["error"] = str(exc)
+                set_experiment_runtime(resolved, "failed")
                 _dashboard.set_experiment(resolved, "failed")
                 logger.error("experiment_failed", job_id=job_id, error=str(exc))
 
@@ -195,13 +211,18 @@ def create_gui_app() -> FastAPI:
             raise HTTPException(status_code=409, detail="No experiment is running")
 
         job_id, job = max(running, key=lambda item: item[1].get("started_at", 0))
+        job["status"] = "stopping"
+        experiment_id = job.get("experiment_id")
+        if experiment_id:
+            set_experiment_runtime(experiment_id, "stopping")
+            _dashboard.set_experiment(experiment_id, "stopped")
         _runner.request_stop()
-        logger.info("experiment_stop_requested", job_id=job_id, experiment_id=job.get("experiment_id"))
+        logger.info("experiment_stop_requested", job_id=job_id, experiment_id=experiment_id)
         return JSONResponse(
             {
                 "job_id": job_id,
                 "status": "stopping",
-                "experiment_id": job.get("experiment_id"),
+                "experiment_id": experiment_id,
             }
         )
 
@@ -210,6 +231,160 @@ def create_gui_app() -> FastAPI:
         return JSONResponse(
             {"jobs": [_format_job(job_id, job) for job_id, job in _jobs.items()]}
         )
+
+    @application.get("/api/datasets/catalog")
+    async def datasets_catalog() -> JSONResponse:
+        return JSONResponse(_datasets.catalog())
+
+    @application.get("/api/datasets/load")
+    async def datasets_load(
+        group: str,
+        file: str,
+        item: str | None = None,
+        limit: int = 2000,
+    ) -> JSONResponse:
+        try:
+            payload = _datasets.load(group, file, item=item, limit=limit)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return JSONResponse(payload)
+
+    @application.post("/api/datasets/export-offline")
+    async def datasets_export_offline(include_dry_run: bool = True) -> Response:
+        from storage.offline_export import export_offline_transitions
+
+        try:
+            result = export_offline_transitions(
+                base_dir=_datasets.base_dir,
+                include_dry_run=include_dry_run,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        if result["transitions"] == 0:
+            raise HTTPException(
+                status_code=409,
+                detail="No transitions could be built. Need at least 2 controller action rows.",
+            )
+
+        file_path = _datasets.base_dir / result["latest_path"]
+        return FileResponse(
+            path=str(file_path),
+            media_type="text/csv",
+            filename="offline_transitions.csv",
+            headers={"X-Export-Transitions": str(result["transitions"])},
+        )
+
+    @application.get("/api/datasets/export-offline/info")
+    async def datasets_export_offline_info(include_dry_run: bool = True) -> JSONResponse:
+        from storage.offline_export import prepare_offline_transitions
+
+        result = prepare_offline_transitions(include_dry_run=include_dry_run)
+        return JSONResponse(
+            {
+                "sources": result["sources"],
+                "source_rows": result["source_rows"],
+                "transitions": result["transition_count"],
+                "state_dim": result["state_dim"],
+                "output_path": "storage/logs/offline_training/transitions_latest.csv",
+            }
+        )
+
+    @application.get("/api/advisor/config")
+    async def advisor_config() -> JSONResponse:
+        from api.gui.advisor import llm_settings
+
+        cfg = llm_settings()
+        return JSONResponse(cfg)
+
+    @application.get("/api/advisor/chat")
+    async def advisor_chat_history() -> JSONResponse:
+        from storage.advisor_store import AdvisorStore
+
+        return JSONResponse({"messages": AdvisorStore().load_chat()})
+
+    @application.delete("/api/advisor/chat")
+    async def advisor_chat_clear() -> JSONResponse:
+        from storage.advisor_store import AdvisorStore
+
+        AdvisorStore().clear_chat()
+        return JSONResponse({"cleared": True})
+
+    @application.put("/api/advisor/model")
+    async def advisor_set_model(body: AdvisorModelRequest) -> JSONResponse:
+        from api.gui.advisor import llm_settings, set_advisor_model
+
+        model = body.model.strip()
+        if not model:
+            raise HTTPException(status_code=400, detail="model is required")
+        saved = set_advisor_model(model)
+        return JSONResponse({"model": saved, **llm_settings()})
+
+    @application.get("/api/advisor/ollama/status")
+    async def advisor_ollama_status() -> JSONResponse:
+        from api.gui.advisor import ollama_runtime_status
+
+        return JSONResponse(ollama_runtime_status())
+
+    @application.post("/api/advisor/ollama/start")
+    async def advisor_ollama_start() -> JSONResponse:
+        from api.gui.advisor import start_ollama_serve
+
+        return JSONResponse(start_ollama_serve())
+
+    @application.post("/api/advisor/ollama/stop")
+    async def advisor_ollama_stop() -> JSONResponse:
+        from api.gui.advisor import stop_ollama_serve
+
+        return JSONResponse(stop_ollama_serve())
+
+    @application.get("/api/advisor/health")
+    async def advisor_health() -> JSONResponse:
+        from api.gui.advisor import check_llm_health, llm_settings, ollama_runtime_status
+
+        health = await check_llm_health()
+        payload: dict[str, Any] = {**llm_settings(), **health}
+        if payload.get("provider") == "ollama":
+            payload.update(ollama_runtime_status())
+        return JSONResponse(payload)
+
+    @application.post("/api/advisor/analyze")
+    async def advisor_analyze(body: AdvisorAnalyzeRequest) -> JSONResponse:
+        from api.gui.advisor import analyze_cluster, build_advisor_context
+        from storage.advisor_store import AdvisorStore
+
+        payload = await _build_payload()
+        context = build_advisor_context(
+            {
+                "experiment": payload.get("experiment"),
+                "latency": payload.get("latency"),
+                "success_rate": payload.get("success_rate"),
+                "node_load": payload.get("node_load"),
+                "cluster_table": payload.get("cluster_table"),
+            },
+            payload.get("controllers"),
+        )
+        user_text = (body.message or "").strip() or "Analyze the cluster and suggest remediations."
+        result = await analyze_cluster(context, user_text)
+
+        store = AdvisorStore()
+        reply = str(result.get("summary", ""))
+        if result.get("fallback"):
+            reply = f"{reply}\n\n(Using rule-based fallback — LLM was unavailable.)"
+        messages = store.append_messages(
+            [
+                {"role": "user", "content": user_text, "timestamp": time.time()},
+                {
+                    "role": "assistant",
+                    "content": reply,
+                    "analysis": result,
+                    "timestamp": time.time(),
+                },
+            ]
+        )
+        return JSONResponse({"context": context, "analysis": result, "messages": messages})
 
     @application.get("/api/graph/topology")
     async def graph_topology() -> JSONResponse:

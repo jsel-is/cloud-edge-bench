@@ -90,6 +90,15 @@ class ActionRecord:
     sla_status: str
     mode: str
     reward_preview: float | None = None
+    experiment_running: bool = False
+    experiment_id: str = ""
+    experiment_status: str = "idle"
+    cluster_cpu_avg_pct: float = 0.0
+    cluster_memory_avg_pct: float = 0.0
+    cluster_network_avg_pct: float = 0.0
+    cluster_peak_util_pct: float = 0.0
+    node_count: int = 0
+    node_utilization_json: str = "[]"
 
     def to_row(self) -> dict[str, Any]:
         return {
@@ -107,6 +116,15 @@ class ActionRecord:
             "sla_status": self.sla_status,
             "mode": self.mode,
             "reward_preview": self.reward_preview if self.reward_preview is not None else "",
+            "experiment_running": self.experiment_running,
+            "experiment_id": self.experiment_id,
+            "experiment_status": self.experiment_status,
+            "cluster_cpu_avg_pct": self.cluster_cpu_avg_pct,
+            "cluster_memory_avg_pct": self.cluster_memory_avg_pct,
+            "cluster_network_avg_pct": self.cluster_network_avg_pct,
+            "cluster_peak_util_pct": self.cluster_peak_util_pct,
+            "node_count": self.node_count,
+            "node_utilization_json": self.node_utilization_json,
         }
 
 
