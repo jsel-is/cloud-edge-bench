@@ -224,12 +224,69 @@ def build_replica_utilization(
     return rows
 
 
+def percentile_ms(samples_ms: list[float], q: float) -> float:
+    """Linear-interpolation percentile for latency samples in milliseconds."""
+    if not samples_ms:
+        return 0.0
+    if len(samples_ms) == 1:
+        return float(samples_ms[0])
+    ordered = sorted(float(x) for x in samples_ms)
+    q = min(1.0, max(0.0, float(q)))
+    idx = (len(ordered) - 1) * q
+    lo = int(idx)
+    hi = min(lo + 1, len(ordered) - 1)
+    frac = idx - lo
+    return ordered[lo] * (1.0 - frac) + ordered[hi] * frac
+
+
+def _to_ms(value: float, *, assume_seconds_if_small: bool = True) -> float:
+    if assume_seconds_if_small and 0 < value < 20:
+        return float(value) * 1000.0
+    return float(value)
+
+
 def compute_latency(
     app_metrics: dict[str, float],
     network_metrics: dict[str, float],
+    request_latencies_ms: list[float] | None = None,
 ) -> dict[str, float | bool | str]:
-    latencies_ms = _collect_latency_samples_ms(app_metrics, network_metrics)
+    """Compute current/mean/p95/p99 latency.
 
+    Preference order:
+    1. Raw HTTP request latencies from the traffic generator (true p95)
+    2. Explicit Prometheus percentile series (latency_p95 / latency_p50)
+    3. Probe / network RTT samples (percentile over those raw values)
+    """
+    raw_requests = [float(x) for x in (request_latencies_ms or []) if x is not None and float(x) >= 0]
+    if raw_requests:
+        return {
+            "current_ms": round(raw_requests[-1], 1),
+            "mean_ms": round(statistics.mean(raw_requests), 1),
+            "p95_ms": round(percentile_ms(raw_requests, 0.95), 1),
+            "p99_ms": round(percentile_ms(raw_requests, 0.99), 1),
+            "available": True,
+            "source": "traffic_generator",
+            "sample_count": len(raw_requests),
+        }
+
+    prom = _collect_prometheus_latency_ms(app_metrics)
+    if prom["p95"] or prom["p50"] or prom["p99"]:
+        p50_vals = prom["p50"]
+        p95_vals = prom["p95"] or p50_vals
+        p99_vals = prom["p99"] or p95_vals
+        mean_vals = p50_vals or p95_vals
+        current_vals = p50_vals or p95_vals
+        return {
+            "current_ms": round(statistics.mean(current_vals), 1) if current_vals else 0.0,
+            "mean_ms": round(statistics.mean(mean_vals), 1) if mean_vals else 0.0,
+            "p95_ms": round(max(p95_vals), 1) if p95_vals else 0.0,
+            "p99_ms": round(max(p99_vals), 1) if p99_vals else 0.0,
+            "available": True,
+            "source": "prometheus",
+            "sample_count": len(p95_vals) + len(p50_vals) + len(p99_vals),
+        }
+
+    latencies_ms = _collect_raw_latency_samples_ms(app_metrics, network_metrics)
     if not latencies_ms:
         return {
             "current_ms": 0.0,
@@ -238,59 +295,74 @@ def compute_latency(
             "p99_ms": 0.0,
             "available": False,
             "source": "unavailable",
+            "sample_count": 0,
         }
 
-    current = latencies_ms[0]
-    mean = statistics.mean(latencies_ms)
-    p95 = statistics.quantiles(latencies_ms, n=20)[-1] if len(latencies_ms) >= 2 else max(latencies_ms)
-    p99 = statistics.quantiles(latencies_ms, n=100)[-1] if len(latencies_ms) >= 2 else max(latencies_ms)
-    source = _latency_source(app_metrics, network_metrics)
     return {
-        "current_ms": round(current, 1),
-        "mean_ms": round(mean, 1),
-        "p95_ms": round(p95, 1),
-        "p99_ms": round(p99, 1),
+        "current_ms": round(latencies_ms[-1], 1),
+        "mean_ms": round(statistics.mean(latencies_ms), 1),
+        "p95_ms": round(percentile_ms(latencies_ms, 0.95), 1),
+        "p99_ms": round(percentile_ms(latencies_ms, 0.99), 1),
         "available": True,
-        "source": source,
+        "source": _latency_source(app_metrics, network_metrics),
+        "sample_count": len(latencies_ms),
     }
 
 
-def _collect_latency_samples_ms(
+def _collect_prometheus_latency_ms(app_metrics: dict[str, float]) -> dict[str, list[float]]:
+    """Collect explicit Prometheus percentile gauges, converted to ms."""
+    buckets: dict[str, list[float]] = {"p50": [], "p95": [], "p99": []}
+    for key, value in app_metrics.items():
+        if value is None or float(value) <= 0:
+            continue
+        value_f = float(value)
+        if "latency_p95" in key or key.endswith(":p95"):
+            buckets["p95"].append(_to_ms(value_f))
+        elif "latency_p99" in key or key.endswith(":p99"):
+            buckets["p99"].append(_to_ms(value_f))
+        elif "latency_p50" in key or key.endswith(":p50"):
+            buckets["p50"].append(_to_ms(value_f))
+        elif "otel_http_latency" in key or "otel_rpc_latency" in key:
+            # OTel summary/histogram exports are treated as mean-ish samples.
+            buckets["p50"].append(_to_ms(value_f))
+    return buckets
+
+
+def _collect_raw_latency_samples_ms(
     app_metrics: dict[str, float],
     network_metrics: dict[str, float],
 ) -> list[float]:
-    """Gather latency samples in milliseconds from telemetry dicts."""
+    """Gather raw (non-percentile-aggregate) latency samples in milliseconds."""
     latencies_ms: list[float] = []
 
-    latency_key_markers = (
-        "latency_p50",
-        "latency_p95",
-        "latency_p99",
-        "otel_http_latency",
-        "otel_rpc_latency",
-        "probe_latency_ms",
-    )
-
     for key, value in app_metrics.items():
-        if value <= 0:
+        if value is None or float(value) <= 0:
             continue
-        if not any(marker in key for marker in latency_key_markers):
-            continue
-        if key.endswith("_ms") or "probe_latency" in key or "milliseconds" in key:
-            latencies_ms.append(float(value))
-        elif value < 20:
-            latencies_ms.append(float(value) * 1000)
-        else:
-            latencies_ms.append(float(value))
+        if "probe_latency" in key or (key.endswith("_ms") and "latency" in key):
+            # Skip already-aggregated percentile keys.
+            if any(tok in key for tok in ("latency_p50", "latency_p95", "latency_p99", ":p50", ":p95", ":p99")):
+                continue
+            latencies_ms.append(_to_ms(float(value), assume_seconds_if_small=False))
 
     for key, value in network_metrics.items():
-        if value <= 0:
+        if value is None or float(value) <= 0:
             continue
         if ":latency_ms" in key:
             latencies_ms.append(float(value))
 
-    latencies_ms.sort()
     return latencies_ms
+
+
+# Back-compat alias used by tests/importers.
+def _collect_latency_samples_ms(
+    app_metrics: dict[str, float],
+    network_metrics: dict[str, float],
+) -> list[float]:
+    prom = _collect_prometheus_latency_ms(app_metrics)
+    combined = list(prom["p50"]) + list(prom["p95"]) + list(prom["p99"])
+    combined.extend(_collect_raw_latency_samples_ms(app_metrics, network_metrics))
+    combined.sort()
+    return combined
 
 
 def _latency_source(app_metrics: dict[str, float], network_metrics: dict[str, float]) -> str:
@@ -342,11 +414,16 @@ def extract_experiment_sample(
     telemetry: dict[str, Any],
     workloads: dict[str, Any],
     graph_dict: dict[str, Any],
+    request_latencies_ms: list[float] | None = None,
 ) -> dict[str, Any]:
     """Build all metric rows for one experiment sample."""
     app_metrics = telemetry.get("application_metrics", {})
     network_metrics = telemetry.get("network_metrics", {})
-    latency = compute_latency(app_metrics, network_metrics)
+    latency = compute_latency(
+        app_metrics,
+        network_metrics,
+        request_latencies_ms=request_latencies_ms,
+    )
     success = compute_success_rate(app_metrics, workloads)
 
     service_latency_rows: list[dict[str, Any]] = []

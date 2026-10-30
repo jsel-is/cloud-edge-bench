@@ -42,3 +42,6 @@ async def test_traffic_generator_sends_requests() -> None:
     assert summary["traffic_enabled"] is True
     assert summary["requests_total"] > 0
     assert summary["requests_ok"] > 0
+    samples = generator.consume_latency_samples()
+    assert len(samples) > 0
+    assert all(x >= 0 for x in samples)

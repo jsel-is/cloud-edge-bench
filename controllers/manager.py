@@ -501,6 +501,8 @@ class ControllerManager:
         latency_now: dict[str, Any],
         telemetry: dict[str, Any],
     ) -> Observation:
+        runtime = read_experiment_runtime(self.storage.base_dir)
+        experiment_id = str(runtime.get("experiment_id") or self.experiment_id)
         obs_type = str(config.get("observation_type", "embedding"))
         workload_ids = normalize_workload_ids([str(w) for w in (config.get("target_workloads") or []) if w])
         services = resolve_target_services(config, workloads)
@@ -576,7 +578,7 @@ class ControllerManager:
             observation_body["metrics"] = dict(list(app_metrics.items())[:20])
 
         return Observation(
-            experiment_id=self.experiment_id,
+            experiment_id=experiment_id,
             timestamp=ts_iso,
             observation_type=obs_type,
             observation=observation_body,

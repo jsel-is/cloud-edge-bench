@@ -59,6 +59,7 @@ class GraphBuilder:
         topology: TopologyConfig | None = None,
         graph_config: GraphConfig | None = None,
         feature_engineer: FeatureEngineer | None = None,
+        service_dependencies: list[tuple[str, str]] | None = None,
     ) -> None:
         self.topology = topology or load_topology()
         self.graph_config = graph_config or load_graph_config()
@@ -67,6 +68,7 @@ class GraphBuilder:
             edge_dim=self.graph_config.edge_feature_dim,
             service_dim=self.graph_config.service_feature_dim,
         )
+        self.service_dependencies = service_dependencies
         self._last_snapshot: GraphSnapshot | None = None
 
     def build_from_telemetry(
@@ -346,6 +348,8 @@ class GraphBuilder:
 
     def _service_dependencies(self) -> list[tuple[str, str]]:
         """Return known microservice dependency edges (Online Boutique)."""
+        if self.service_dependencies is not None:
+            return self.service_dependencies
         return [
             ("frontend", "productcatalogservice"),
             ("frontend", "cartservice"),

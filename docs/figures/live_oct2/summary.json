@@ -1,0 +1,52 @@
+{
+  "n_steps": 723,
+  "duration_min": 203.19884901666668,
+  "experiments": {
+    "cloud_overload": 45,
+    "bursty_iot": 299,
+    "multi_service_congestion": 51,
+    "flash_crowd": 25,
+    "sustained_production": 303
+  },
+  "services": {
+    "frontend": 98,
+    "teastore-registry": 189,
+    "teastore-auth": 207,
+    "paymentservice": 17,
+    "teastore-image": 205,
+    "loadgenerator": 1,
+    "teastore-persistence": 3,
+    "currencyservice": 3
+  },
+  "actions": {
+    "scale_down": 63,
+    "maintain": 602,
+    "scale_up": 58
+  },
+  "guidance": {
+    "fallback": 12,
+    "llm": 711
+  },
+  "reward_mean_std": [
+    0.9264812532108279,
+    0.23961934286362696
+  ],
+  "p95_mean_median": [
+    496.1322268326417,
+    115.5
+  ],
+  "dreamer_ms_mean_p95": [
+    6.882817427385892,
+    9.8828
+  ],
+  "faiss_ms_mean_p95": [
+    0.3646721991701245,
+    0.46119999999999983
+  ],
+  "total_decision_ms_mean_p95": [
+    16.61796265560166,
+    25.047299999999996
+  ],
+  "llm_guidance_updates_jsonl": 85,
+  "figures_dir": "docs/figures/live_oct2"
+}

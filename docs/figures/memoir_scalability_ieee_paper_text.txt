@@ -1,0 +1,7 @@
+Source: storage/logs/agents/memoir/scalability_offline_20261017/scalability_summary.csv
+
+Paper paragraph:
+In the offline computational-scalability study, synthetic telemetry processing increased from 0.267 to 1.210 ms (+353.3%) as the modeled cluster grew from 6 to 96 nodes. Graph construction for 100 services and mean degree 8 required 34.640 ms. Increasing the eligible service pool from 1 to 100 raised target-selection cost from 0.0019 to 0.0511 ms (+2555.2%), while the complete short-horizon pipeline changed from 2.135 to 2.188 ms (+2.5%). The planner retained a fixed three-action candidate set after service selection, preventing combinatorial growth with the service graph.
+
+Figure caption:
+Offline computational scalability of MEMOIR. Error bars denote 95% bootstrap confidence intervals. Telemetry measurements include local result processing but exclude network RTT; the study does not measure Kubernetes actuation latency or closed-loop QoS on larger physical deployments.

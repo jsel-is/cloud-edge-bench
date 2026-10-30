@@ -1,0 +1,2 @@
+query_row_index,scenario,episode,memory_size,k,candidate_pool_size,candidate_similarity_cutoff,selected_quality_cutoff,candidate_mean_similarity,selected_mean_similarity,candidate_mean_quality,selected_mean_quality,similarity_top_k_overlap
+18698,bursty_iot,467,4096,5,10,0.999172568321228,0.9506844601866518,0.9992847442626953,0.9993456602096558,0.9198672481880633,0.9698688058533922,3

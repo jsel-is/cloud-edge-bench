@@ -179,8 +179,11 @@ wait_for_experiment_idle() {
     while (( SECONDS < deadline )); do
         local status
         status="$(curl -sf --max-time 5 "$(gui_url)/api/jobs" 2>/dev/null | experiment_job_status || echo unknown)"
-        if [[ "${status}" == "idle" || "${status}" == "unknown" ]]; then
+        if [[ "${status}" == "idle" ]]; then
             return 0
+        fi
+        if [[ "${status}" == "unknown" ]]; then
+            log "WARN: could not read GUI job status; retrying"
         fi
         sleep 10
     done

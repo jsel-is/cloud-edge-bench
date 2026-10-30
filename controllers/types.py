@@ -48,12 +48,19 @@ class ControllerAction:
 
     @classmethod
     def from_response(cls, data: dict[str, Any]) -> ControllerAction:
+        metadata = dict(data.get("metadata") or {})
+        # Prefer top-level target_service (DQN/MEMOIR contract); fall back to metadata
+        # for older agents that only nested the field.
+        target = data.get("target_service") or metadata.get("target_service") or ""
+        replicas = data.get("replicas")
+        if replicas is None and metadata.get("desired_replicas") is not None:
+            replicas = metadata.get("desired_replicas")
         return cls(
             action=str(data.get("action", "maintain")),
-            target_service=str(data.get("target_service", "")),
-            replicas=int(data["replicas"]) if data.get("replicas") is not None else None,
+            target_service=str(target),
+            replicas=int(replicas) if replicas is not None else None,
             confidence=float(data.get("confidence", 1.0)),
-            metadata=dict(data.get("metadata") or {}),
+            metadata=metadata,
         )
 
 

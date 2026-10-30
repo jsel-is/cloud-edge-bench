@@ -1,0 +1,37 @@
+{
+  "world_model": {
+    "n_transitions": 800,
+    "imagined_reward_mae": 0.21803,
+    "imagined_reward_rmse": 0.30231,
+    "imagined_reward_corr": 0.3283,
+    "latent_dynamics_mse": 0.005044,
+    "imagination_action_agreement": 0.7275,
+    "imagination_horizon": 8,
+    "note": "Reward predicted from transition prior; agreement = fraction where argmax imagination matches logged action."
+  },
+  "ablation": {
+    "imagination": {
+      "mean_episode_reward": 0.69353,
+      "std_episode_reward": 0.16613,
+      "mean_step_reward": 0.69353
+    },
+    "horizon1": {
+      "mean_episode_reward": 0.63499,
+      "std_episode_reward": 0.16731,
+      "mean_step_reward": 0.63499
+    },
+    "actor": {
+      "mean_episode_reward": 0.60057,
+      "std_episode_reward": 0.17573,
+      "mean_step_reward": 0.60057
+    },
+    "random": {
+      "mean_episode_reward": 0.68583,
+      "std_episode_reward": 0.09338,
+      "mean_step_reward": 0.68583
+    }
+  },
+  "delta_imagination_minus_random": 0.0077,
+  "delta_imagination_minus_actor": 0.09297,
+  "delta_imagination_minus_horizon1": 0.05854
+}

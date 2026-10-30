@@ -1,0 +1,2 @@
+queries,nodes,edges,density,mean_edge_similarity,mean_quality_z,min_quality_z,quality_degree_correlation
+900,50,217,0.17714285714285713,0.9973178799800609,0.8432292850250307,0.8185928529996417,-0.16760212972500918

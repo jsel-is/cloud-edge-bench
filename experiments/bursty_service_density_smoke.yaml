@@ -1,0 +1,14 @@
+experiment:
+  name: "Bursty Managed-Service Density Smoke"
+  description: "Five-minute Poisson burst workload for MIND/HPA managed-service sensitivity"
+  duration_seconds: 300
+  warmup_seconds: 30
+  sample_interval_seconds: 5
+  workload_profile: poisson
+  workload_params:
+    lambda: 50
+    burst_size: 10
+  chaos: []
+  network_profile: edge_to_cloud
+  services:
+    - online-boutique

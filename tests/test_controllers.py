@@ -30,6 +30,32 @@ def test_resolve_replicas_actions() -> None:
     assert resolve_replicas(ControllerAction("set_replicas", "frontend", replicas=7), 3, 1, 10) == 7
 
 
+def test_controller_action_from_response_reads_nested_target() -> None:
+    action = ControllerAction.from_response(
+        {
+            "action": "scale_down",
+            "confidence": 0.8,
+            "metadata": {"target_service": "frontend", "desired_replicas": 4},
+        }
+    )
+    assert action.target_service == "frontend"
+    assert action.replicas == 4
+    assert action.action == "scale_down"
+
+
+def test_controller_action_from_response_prefers_top_level_target() -> None:
+    action = ControllerAction.from_response(
+        {
+            "action": "scale_up",
+            "target_service": "cartservice",
+            "replicas": 3,
+            "metadata": {"target_service": "frontend"},
+        }
+    )
+    assert action.target_service == "cartservice"
+    assert action.replicas == 3
+
+
 def test_safety_rejects_unknown_service() -> None:
     validator = SafetyValidator()
     action = ControllerAction("scale_up", "unknown-svc")
@@ -59,6 +85,43 @@ def test_threshold_controller_act() -> None:
     action = adapter.act(obs)
     assert action.action == "scale_up"
     assert action.target_service == "frontend"
+
+
+def test_hpa_scales_up_on_high_cpu() -> None:
+    from controllers.adapters.hpa import HPAControllerAdapter, hpa_desired_replicas
+
+    assert hpa_desired_replicas(1, 90.0, target_cpu=70.0, min_replicas=1, max_replicas=10) >= 2
+    adapter = HPAControllerAdapter({"target_cpu_util_pct": 70, "min_replicas": 1, "max_replicas": 10})
+    obs = Observation(
+        experiment_id="exp",
+        timestamp="2026-01-01T12:00:00Z",
+        observation_type="raw",
+        observation={
+            "metadata": {
+                "services": [
+                    {
+                        "name": "frontend",
+                        "cpu_pct": 95.0,
+                        "memory_pct": 40.0,
+                        "load_score": 135.0,
+                        "running_pods": 1,
+                        "pod_count": 1,
+                    }
+                ]
+            }
+        },
+        action_space={
+            "target_services": ["frontend"],
+            "min_replicas": 1,
+            "max_replicas": 10,
+            "target_cpu_util_pct": 70,
+        },
+    )
+    action = adapter.act(obs)
+    assert action.target_service == "frontend"
+    assert action.action == "set_replicas"
+    assert action.replicas is not None and action.replicas > 1
+    assert action.metadata.get("hpa_verb") == "scale_up"
 
 
 @patch("httpx.Client")

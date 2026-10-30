@@ -133,18 +133,10 @@ build_experiment_queue() {
     log "Experiment queue (${#EXPERIMENT_QUEUE[@]} scenarios): ${EXPERIMENT_QUEUE[*]}"
 }
 
-next_experiment_id() {
-    if (( ${#EXPERIMENT_QUEUE[@]} == 0 )); then
-        build_experiment_queue
-    fi
-    echo "${EXPERIMENT_QUEUE[EXPERIMENT_INDEX]}"
-    EXPERIMENT_INDEX=$(( (EXPERIMENT_INDEX + 1) % ${#EXPERIMENT_QUEUE[@]} ))
-}
-
 run_scheduled_experiment() {
     local cycle="$1"
-    local experiment_id
-    experiment_id="$(next_experiment_id)"
+    local experiment_id="${EXPERIMENT_QUEUE[EXPERIMENT_INDEX]}"
+    EXPERIMENT_INDEX=$(( (EXPERIMENT_INDEX + 1) % ${#EXPERIMENT_QUEUE[@]} ))
     log "Cycle ${cycle} — running experiment: ${experiment_id}"
     run_experiment_via_gui "${experiment_id}" "${EXP_MAX_WAIT_SEC}" || true
     save_checkpoint "cycle-${cycle}-${experiment_id}" || true

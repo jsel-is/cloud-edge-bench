@@ -36,6 +36,12 @@ gui-build:
 agent:
 	CEB_AGENT_PORT=$${CEB_AGENT_PORT:-9002} $(PY) -m external_agents.dqn.main
 
+memoir:
+	CEB_MEMOIR_PORT=$${CEB_MEMOIR_PORT:-9005} $(PY) -m papers.memoir.main
+
+memoir-eval:
+	$(PY) -m papers.memoir.eval_runner --episodes $${EPISODES:-200} --steps $${STEPS:-40} --llm-every $${LLM_EVERY:-10}
+
 agent-reset:
 	bash scripts/reset_agent.sh
 

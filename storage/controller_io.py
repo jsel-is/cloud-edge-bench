@@ -91,6 +91,38 @@ class ControllerStorage:
         with path.open("a", encoding="utf-8", newline="") as handle:
             writer = csv.DictWriter(handle, fieldnames=ACTION_HISTORY_FIELDS, extrasaction="ignore")
             writer.writerow({field: row.get(field, "") for field in ACTION_HISTORY_FIELDS})
+        # Dual-write HPA actions into the active HPA run folder (if configured).
+        if not dry_run and str(row.get("controller", "")).lower() == "hpa":
+            self._append_hpa_run_action(row)
+
+    def _hpa_run_dir(self) -> Path | None:
+        pointer = self.base_dir / "logs" / "agents" / "hpa" / "latest_run.txt"
+        latest = self.base_dir / "logs" / "agents" / "hpa" / "latest"
+        if pointer.exists():
+            try:
+                path = Path(pointer.read_text(encoding="utf-8").strip())
+                if path.is_dir():
+                    return path
+            except OSError:
+                pass
+        if latest.exists():
+            try:
+                path = latest.resolve()
+                if path.is_dir():
+                    return path
+            except OSError:
+                pass
+        return None
+
+    def _append_hpa_run_action(self, row: dict[str, Any]) -> None:
+        run_dir = self._hpa_run_dir()
+        if run_dir is None:
+            return
+        path = run_dir / "action_history.csv"
+        self._ensure_action_csv(path)
+        with path.open("a", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=ACTION_HISTORY_FIELDS, extrasaction="ignore")
+            writer.writerow({field: row.get(field, "") for field in ACTION_HISTORY_FIELDS})
 
     def append_validation_error(self, controller: str, message: str) -> None:
         exists = self.validation_errors_path.exists()

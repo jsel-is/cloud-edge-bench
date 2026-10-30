@@ -123,7 +123,14 @@ class ExperimentRunner:
             graph = self.graph_builder.build_from_telemetry(telemetry)
             graph_dict = graph.snapshot.to_dict()
 
-            sample = extract_experiment_sample(ts, telemetry, workloads, graph_dict)
+            request_latencies_ms = self.workload.consume_latency_samples()
+            sample = extract_experiment_sample(
+                ts,
+                telemetry,
+                workloads,
+                graph_dict,
+                request_latencies_ms=request_latencies_ms,
+            )
             self.storage.append_experiment_metrics(experiment_id, sample)
             samples.append(sample["sample_summary"])
 

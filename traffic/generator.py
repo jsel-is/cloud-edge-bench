@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import math
 import random
+import threading
 import time
+from collections import deque
 from typing import Any
 
 import httpx
@@ -15,6 +17,9 @@ from traffic.service_catalog import TrafficTarget, build_targets, targets_summar
 from telemetry.schemas.config import WorkloadConfig, load_workloads
 
 logger = get_logger(__name__)
+
+# Keep enough recent request latencies for interval p95 during experiment sampling.
+_LATENCY_BUFFER_MAX = 20_000
 
 
 class RealTrafficGenerator:
@@ -27,10 +32,13 @@ class RealTrafficGenerator:
         self._worker_tasks: dict[int, asyncio.Task[None]] = {}
         self._next_worker_id = 0
         self._stats_lock = asyncio.Lock()
+        self._latency_lock = threading.Lock()
         self._requests_total = 0
         self._requests_ok = 0
         self._requests_failed = 0
         self._by_service: dict[str, dict[str, int]] = {}
+        self._latency_ms: deque[float] = deque(maxlen=_LATENCY_BUFFER_MAX)
+        self._latency_by_service: dict[str, deque[float]] = {}
 
     async def run_profile(
         self,
@@ -71,6 +79,7 @@ class RealTrafficGenerator:
 
         profile_type = profile.get("type", profile_name)
         self._running = True
+        self._reset_stats()
         start = time.time()
         history: list[dict[str, Any]] = []
 
@@ -136,6 +145,27 @@ class RealTrafficGenerator:
     def stop(self) -> None:
         self._running = False
 
+    def _reset_stats(self) -> None:
+        self._requests_total = 0
+        self._requests_ok = 0
+        self._requests_failed = 0
+        self._by_service = {}
+        with self._latency_lock:
+            self._latency_ms.clear()
+            self._latency_by_service.clear()
+
+    def consume_latency_samples(self) -> list[float]:
+        """Return and clear request latencies accumulated since the last consume."""
+        with self._latency_lock:
+            samples = list(self._latency_ms)
+            self._latency_ms.clear()
+            return samples
+
+    def peek_latency_samples(self) -> list[float]:
+        """Return a copy of buffered request latencies without clearing."""
+        with self._latency_lock:
+            return list(self._latency_ms)
+
     async def _probe_targets(self, targets: list[TrafficTarget]) -> list[TrafficTarget]:
         reachable: list[TrafficTarget] = []
         timeout = httpx.Timeout(4.0, connect=3.0)
@@ -197,15 +227,23 @@ class RealTrafficGenerator:
                 target = random.choice(targets)
                 endpoint = self._pick_endpoint(target)
                 url = f"{target.host}{endpoint.path}"
+                started = time.perf_counter()
                 try:
                     response = await client.get(url)
                     ok = response.status_code < 500
-                    await self._record_request(target.name, ok)
+                    latency_ms = (time.perf_counter() - started) * 1000.0
+                    await self._record_request(target.name, ok, latency_ms=latency_ms)
                 except Exception:
-                    await self._record_request(target.name, False)
+                    latency_ms = (time.perf_counter() - started) * 1000.0
+                    await self._record_request(target.name, False, latency_ms=latency_ms)
                 await asyncio.sleep(random.uniform(0.4, 1.8))
 
-    async def _record_request(self, service: str, ok: bool) -> None:
+    async def _record_request(
+        self,
+        service: str,
+        ok: bool,
+        latency_ms: float | None = None,
+    ) -> None:
         async with self._stats_lock:
             self._requests_total += 1
             if ok:
@@ -217,6 +255,13 @@ class RealTrafficGenerator:
                 bucket["ok"] += 1
             else:
                 bucket["failed"] += 1
+            if latency_ms is not None and latency_ms >= 0:
+                with self._latency_lock:
+                    self._latency_ms.append(float(latency_ms))
+                    svc_buf = self._latency_by_service.setdefault(
+                        service, deque(maxlen=_LATENCY_BUFFER_MAX)
+                    )
+                    svc_buf.append(float(latency_ms))
 
     @staticmethod
     def _pick_endpoint(target: TrafficTarget) -> Any:

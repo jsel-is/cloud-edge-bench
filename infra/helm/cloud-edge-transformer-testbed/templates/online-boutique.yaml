@@ -57,10 +57,10 @@ spec:
               value: "shoppingassistantservice:80"
           resources:
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 64Mi
             limits:
-              cpu: 200m
+              cpu: 150m
               memory: 128Mi
           livenessProbe:
             httpGet:
@@ -114,10 +114,10 @@ spec:
               value: "1"
           resources:
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 64Mi
             limits:
-              cpu: 200m
+              cpu: 150m
               memory: 128Mi
           livenessProbe:
             grpc:
@@ -169,10 +169,10 @@ spec:
               value: "productcatalogservice:3550"
           resources:
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 220Mi
             limits:
-              cpu: 200m
+              cpu: 150m
               memory: 450Mi
 ---
 apiVersion: v1
@@ -214,10 +214,10 @@ spec:
               value: "redis-cart:6379"
           resources:
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 64Mi
             limits:
-              cpu: 300m
+              cpu: 200m
               memory: 128Mi
 ---
 apiVersion: v1
@@ -271,10 +271,10 @@ spec:
               value: "cartservice:7070"
           resources:
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 64Mi
             limits:
-              cpu: 200m
+              cpu: 150m
               memory: 128Mi
 ---
 apiVersion: v1
@@ -326,10 +326,10 @@ spec:
             initialDelaySeconds: 15
           resources:
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 64Mi
             limits:
-              cpu: 200m
+              cpu: 150m
               memory: 128Mi
 ---
 apiVersion: v1
@@ -379,10 +379,10 @@ spec:
             initialDelaySeconds: 15
           resources:
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 64Mi
             limits:
-              cpu: 200m
+              cpu: 150m
               memory: 128Mi
 ---
 apiVersion: v1
@@ -432,10 +432,10 @@ spec:
             initialDelaySeconds: 15
           resources:
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 64Mi
             limits:
-              cpu: 200m
+              cpu: 150m
               memory: 128Mi
 ---
 apiVersion: v1
@@ -477,10 +477,10 @@ spec:
               value: "1"
           resources:
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 64Mi
             limits:
-              cpu: 200m
+              cpu: 150m
               memory: 128Mi
 ---
 apiVersion: v1
@@ -536,10 +536,10 @@ spec:
             failureThreshold: 5
           resources:
             requests:
-              cpu: 200m
+              cpu: 100m
               memory: 256Mi
             limits:
-              cpu: 500m
+              cpu: 300m
               memory: 512Mi
 ---
 apiVersion: v1

@@ -29,6 +29,12 @@ if torch.backends.mps.is_available():
 else:
     _default_device = "cpu"
 _device = os.environ.get("CEB_AGENT_DEVICE", _default_device)
+_EVAL_MODE = os.environ.get("CEB_AGENT_EVAL_MODE", "").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
 _AGENT_NAME = "dueling-ddqn"
 _agent = DuelingDDQNAgent(observation_dim=OBSERVATION_DIM, action_dim=ACTION_DIM, device=_device)
 
@@ -135,7 +141,10 @@ def _pick_target_service(payload: ActRequest) -> str:
 def create_app() -> FastAPI:
     app = FastAPI(title="External Dueling DDQN Controller", version="1.0.0")
     _load_checkpoint()
-    atexit.register(_save_checkpoint)
+    if _EVAL_MODE:
+        _agent.epsilon = 0.0
+    else:
+        atexit.register(_save_checkpoint)
 
     @app.get("/health")
     def health() -> dict[str, Any]:
@@ -146,6 +155,7 @@ def create_app() -> FastAPI:
             "epsilon": round(_agent.epsilon, 4),
             "steps": _agent.steps,
             "memory": len(_agent.memory),
+            "eval_mode": _EVAL_MODE,
         }
 
     @app.get("/checkpoint")
@@ -159,16 +169,29 @@ def create_app() -> FastAPI:
             "memory_size": len(_agent.memory),
             "last_loss": _agent.last_loss,
             "device": str(_device),
+            "eval_mode": _EVAL_MODE,
         }
 
     @app.post("/checkpoint/save")
     def checkpoint_save() -> dict[str, Any]:
+        if _EVAL_MODE:
+            return {
+                "saved": False,
+                "reason": "checkpoint mutation disabled in evaluation mode",
+                "steps": _agent.steps,
+            }
         _save_checkpoint()
         path = _checkpoint_path()
         return {"saved": True, "path": str(path), "steps": _agent.steps}
 
     @app.post("/checkpoint/reset")
     def checkpoint_reset() -> dict[str, Any]:
+        if _EVAL_MODE:
+            return {
+                "reset": False,
+                "reason": "checkpoint mutation disabled in evaluation mode",
+                "steps": _agent.steps,
+            }
         archived = _archive_checkpoint(_checkpoint_path())
         legacy = _legacy_checkpoint_path()
         if legacy.exists():
@@ -190,7 +213,7 @@ def create_app() -> FastAPI:
         target = _pick_target_service(payload)
         _target_service = target
 
-        if _prev_state is not None and _prev_action is not None:
+        if not _EVAL_MODE and _prev_state is not None and _prev_action is not None:
             reward = reward_from_observation(payload.observation, _prev_action)
             _agent.remember(_prev_state, _prev_action, reward, state, done=False)
             _agent.replay()
@@ -200,10 +223,11 @@ def create_app() -> FastAPI:
         action_idx = _agent.act(state)
         _prev_state = state
         _prev_action = action_idx
-        _agent.steps += 1
         _steps_since_target_sync += 1
+        if not _EVAL_MODE:
+            _agent.steps += 1
 
-        if _agent.steps % 50 == 0:
+        if not _EVAL_MODE and _agent.steps % 50 == 0:
             _save_checkpoint()
 
         return {
@@ -215,6 +239,7 @@ def create_app() -> FastAPI:
                 "action_idx": action_idx,
                 "epsilon": round(_agent.epsilon, 4),
                 "loss": _agent.last_loss,
+                "eval_mode": _EVAL_MODE,
             },
         }
 

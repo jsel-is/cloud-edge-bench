@@ -20,6 +20,7 @@ data/
 .env
 .DS_Store
 .cache/
+.tools/
 *.swp
 infra/helm/cloud-edge-transformer-testbed/charts/
 infra/helm/cloud-edge-transformer-testbed/Chart.lock

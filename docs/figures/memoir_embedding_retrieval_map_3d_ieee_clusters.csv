@@ -1,0 +1,13 @@
+cluster,n_experiences,plurality_scenario,plurality_count
+C1,463,node_failure,129
+C2,343,node_failure,142
+C3,173,flash_crowd,58
+C4,434,node_failure,184
+C5,270,normal,90
+C6,302,normal,111
+C7,437,disaster,104
+C8,348,bursty_iot,114
+C9,344,node_failure,70
+C10,331,normal,87
+C11,283,flash_crowd,114
+C12,368,flash_crowd,101

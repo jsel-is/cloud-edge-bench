@@ -36,10 +36,10 @@ spec:
             - containerPort: 3306
           resources:
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 256Mi
             limits:
-              cpu: 500m
+              cpu: 300m
               memory: 512Mi
 ---
 apiVersion: v1
@@ -81,10 +81,10 @@ spec:
               value: "8080"
           resources:
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 256Mi
             limits:
-              cpu: 500m
+              cpu: 300m
               memory: 512Mi
 ---
 apiVersion: v1
@@ -141,11 +141,11 @@ spec:
               value: "3306"
           resources:
             requests:
-              cpu: 100m
-              memory: 384Mi
+              cpu: 50m
+              memory: 512Mi
             limits:
-              cpu: "1"
-              memory: 768Mi
+              cpu: 300m
+              memory: 1280Mi
 ---
 {{- range $svc := list "teastore-auth" "teastore-image" "teastore-recommender" }}
 apiVersion: v1
@@ -198,11 +198,11 @@ spec:
               value: "8080"
           resources:
             requests:
-              cpu: 100m
-              memory: 384Mi
+              cpu: 50m
+              memory: 512Mi
             limits:
-              cpu: "1"
-              memory: 768Mi
+              cpu: 300m
+              memory: 1Gi
 ---
 {{- end }}
 {{- end }}
