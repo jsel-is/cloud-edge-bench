@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import os
 import time
+import json
+import uuid
+from collections import deque
 from datetime import UTC, datetime
 from typing import Any
 
@@ -33,7 +37,6 @@ from storage.metrics import (
     build_node_utilization,
     compute_success_rate,
     compute_latency,
-    sla_status,
     summarize_cluster_utilization,
 )
 from external_agents.dqn.reward import reward_from_observation
@@ -178,6 +181,12 @@ class ControllerManager:
         if get_controller(controller_id) is None:
             raise ValueError(f"Unknown controller: {controller_id}")
         merged = {**self.configs.get(controller_id, {}), **config}
+        collection_keys = {"mop_enabled", "mop_collect_outcomes", "mop_endpoint_service", "mop_traffic_service",
+                           "mop_sla_threshold_ms", "mop_prometheus_service", "mop_prometheus_url",
+                           "mop_measurement_window_seconds", "mop_collection_interval_seconds"}
+        if controller_id == "memoir" and collection_keys.intersection(config) and getattr(self, "_mop_outcome_collector", None) is not None:
+            self._mop_outcome_collector.close()
+            self._mop_outcome_collector = None
         self.configs[controller_id] = merged
         self._persist()
         return merged
@@ -282,6 +291,9 @@ class ControllerManager:
 
     async def stop(self) -> dict[str, Any]:
         self.mode = "stopped"
+        if getattr(self, "_mop_outcome_collector", None) is not None:
+            self._mop_outcome_collector.close()
+            self._mop_outcome_collector = None
         self.status_by_id[self.selected_id] = "connected"
         self.monitor["mode"] = "stopped"
         self.safety.set_active_controller(None)
@@ -292,6 +304,9 @@ class ControllerManager:
 
     def reset(self) -> dict[str, Any]:
         self.mode = "stopped"
+        if getattr(self, "_mop_outcome_collector", None) is not None:
+            self._mop_outcome_collector.close()
+            self._mop_outcome_collector = None
         self.safety.reset()
         self.validation_errors.clear()
         self.monitor = self._empty_monitor()
@@ -414,11 +429,43 @@ class ControllerManager:
             if exec_result.reason and not exec_result.accepted:
                 rejection = exec_result.reason
             elif not dry_run and exec_result.accepted:
-                self.safety.record_applied(action.target_service)
+                # MEMOIR no-ops must not extend a scaling cooldown forever.
+                # Keep the other adapters' existing bookkeeping unchanged.
+                if self.selected_id != "memoir" or exec_result.new_replicas != exec_result.old_replicas:
+                    self.safety.record_applied(action.target_service)
 
         reward_preview = self._reward_preview(observation.observation, action.action, accepted)
 
         ts = time.time()
+        if self.selected_id == "memoir" and getattr(self, "_mop_outcome_collector", None) is not None:
+            try:
+                from papers.memoir.intervention.outcomes import ExecutionAcknowledgement
+
+                try:
+                    patch = json.loads(exec_result.k8s_response) if exec_result else {}
+                except (TypeError, ValueError):
+                    patch = {}
+                self._mop_outcome_collector.acknowledge(ExecutionAcknowledgement(
+                    execution_id=uuid.uuid4().hex, decision_id=uuid.uuid4().hex,
+                    experiment_id=observation.experiment_id, timestamp=ts,
+                    service=action.target_service, action=action.action,
+                    replicas_before=exec_result.old_replicas if exec_result else current,
+                    replicas_after=exec_result.new_replicas if exec_result else new_replicas,
+                    accepted=bool(accepted and self.mode == "active"), dry_run=dry_run,
+                    controller="memoir" if action.metadata.get("controller") == "memoir" else "unverified",
+                    deployment_name=patch.get("deployment", action.target_service if action.action == "maintain" else None),
+                    kubernetes_response=exec_result.k8s_response if exec_result else "",
+                    decision_metadata=action.metadata,
+                ), observation.observation.get("metadata", {}).get("mop", {}))
+            except Exception as exc:
+                logger.warning("mop_execution_record_failed", error=str(exc))
+        if (self.selected_id == "memoir" and hasattr(self, "_mop_recent_interventions")
+            and self.mode == "active" and accepted and new_replicas != current):
+            self._mop_recent_interventions.append({
+                "service": action.target_service,
+                "kind": "replica_up" if new_replicas > current else "replica_down",
+                "timestamp": ts, "executed": True,
+            })
         context = self._action_context(ts, workloads, telemetry)
         self.last_decision_time = ts
         self.monitor.update(
@@ -576,6 +623,45 @@ class ControllerManager:
                 observation_body["nodes"] = len(workloads.get("services", []))
         else:
             observation_body["metrics"] = dict(list(app_metrics.items())[:20])
+
+        # Additive, MEMOIR-only shadow metadata. All existing observations and
+        # execution/safety contracts remain authoritative and unchanged.
+        if self.selected_id == "memoir" and (
+            config.get("mop_enabled", False)
+            or os.environ.get("CEB_MEMOIR_MOP_ENABLED", "false").lower() in {"1", "true", "yes", "on"}
+        ):
+            try:
+                from papers.memoir.intervention.telemetry import manager_metadata
+
+                if not hasattr(self, "_mop_recent_interventions"):
+                    self._mop_recent_interventions = deque(maxlen=128)
+                collection_enabled = config.get("mop_collect_outcomes", False) or os.environ.get(
+                    "CEB_MEMOIR_MOP_COLLECT", "false"
+                ).lower() in {"1", "true", "yes", "on"}
+                if collection_enabled and getattr(self, "_mop_outcome_collector", None) is None:
+                    from papers.memoir.intervention.collection import start_for_manager
+
+                    self._mop_outcome_collector = start_for_manager(config, self.storage.base_dir)
+                collector = getattr(self, "_mop_outcome_collector", None)
+                if collection_enabled and collector is not None:
+                    collected = collector.latest
+                    if collected and 0 <= time.time() - collected["observed_at"] <= 30:
+                        # Keep MoP planning inside the manager's target scope.
+                        scoped = {row["name"] for row in service_rows}
+                        collected["services"] = [s for s in collected["services"] if s["name"] in scoped]
+                        telemetry = {**telemetry, "mop": {**telemetry.get("mop", {}), **collected}}
+                observation_body["metadata"]["mop"] = manager_metadata(
+                    service_rows, telemetry, graph_dict,
+                    sla_threshold_ms=config.get("mop_sla_threshold_ms"),
+                    workload_source=workloads.get("source"),
+                    metrics_source=workloads.get("metrics_source"),
+                    latency_measurement=latency_now,
+                )
+                observation_body["metadata"]["mop"].setdefault(
+                    "recent_interventions", list(self._mop_recent_interventions)
+                )
+            except Exception as exc:
+                logger.warning("mop_metadata_failed", error=str(exc))
 
         return Observation(
             experiment_id=experiment_id,

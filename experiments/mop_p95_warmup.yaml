@@ -1,0 +1,11 @@
+experiment:
+  name: MoP P95 Warmup
+  description: Low constant boutique load to establish a failure-free e2e P95 window for MoP Decisions
+  duration_seconds: 180
+  workload_profile: constant
+  workload_params:
+    users: 12
+  chaos: []
+  network_profile: default
+  services:
+    - online-boutique

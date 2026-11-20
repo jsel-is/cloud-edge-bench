@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from starlette.responses import JSONResponse
@@ -43,6 +41,15 @@ class ConfigUpdate(BaseModel):
     timeout_ms: int | None = None
     fallback_policy: str | None = None
     cooldown_seconds: int | None = None
+    mop_enabled: bool | None = None
+    mop_sla_threshold_ms: float | None = Field(default=None, gt=0)
+    mop_collect_outcomes: bool | None = None
+    mop_endpoint_service: str | None = None
+    mop_traffic_service: str | None = None
+    mop_prometheus_service: str | None = None
+    mop_prometheus_url: str | None = None
+    mop_measurement_window_seconds: int | None = Field(default=None, ge=1)
+    mop_collection_interval_seconds: float | None = Field(default=None, gt=0)
 
 
 class SelectRequest(BaseModel):

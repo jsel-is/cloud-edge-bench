@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 import threading
@@ -51,6 +52,12 @@ class LLMSupervisor:
         self._last_ts = 0.0
         self._lock = threading.Lock()
         self._refreshing = False
+        self._bottleneck_hypotheses: list[dict[str, Any]] = []
+
+    @property
+    def bottleneck_hypotheses(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return copy.deepcopy(self._bottleneck_hypotheses)
 
     @property
     def current(self) -> StrategicGuidance:
@@ -110,8 +117,29 @@ class LLMSupervisor:
             g.imax = min(max(g.imax, g.imin), max_r)
             g.imin = max(1, min(g.imin, g.imax))
             g.source = "llm"
+            if self.config.mop_enabled and self.config.mop_llm_hypotheses:
+                # Optional extension failures cannot alter legacy guidance/fallback.
+                hypotheses = []
+                try:
+                    from papers.memoir.intervention.telemetry import parse_services, validate_hypotheses
+
+                    services = parse_services((cognitive_context.get("intervention_telemetry") or {}).get("services", []))
+                    valid = validate_hypotheses(parsed.get("bottleneck_hypotheses", []), services)
+                    hypotheses = [{
+                        "suspected_bottleneck": h.suspected_bottleneck,
+                        "affected_service": h.affected_service,
+                        "supporting_telemetry_evidence": [{"service": e.service, "metric": e.metric, "value": e.value} for e in h.evidence],
+                        "recommended_planners": list(h.recommended_planners), "explanation": h.explanation,
+                    } for h in valid]
+                except Exception:
+                    pass
+                with self._lock:
+                    self._bottleneck_hypotheses = hypotheses
             return g
         except Exception:  # noqa: BLE001
+            if self.config.mop_enabled and self.config.mop_llm_hypotheses:
+                with self._lock:
+                    self._bottleneck_hypotheses = []
             return self._fallback(cognitive_context, max_r)
 
     def _chat(self, context: dict[str, Any], max_replicas: int) -> str:
@@ -120,8 +148,18 @@ class LLMSupervisor:
             f"Cognitive context JSON:\n{json.dumps(context, indent=2)}\n"
             "Return strategic guidance JSON only."
         )
+        prompt = SYSTEM_PROMPT
+        if self.config.mop_enabled and self.config.mop_llm_hypotheses:
+            prompt += (
+                '\nOptionally add "bottleneck_hypotheses": [{"suspected_bottleneck": "...", '
+                '"affected_service": "...", "supporting_telemetry_evidence": '
+                '[{"service": "...", "metric": "exact unit-bearing field from intervention_telemetry.services", "value": 0.0}], '
+                '"recommended_planners": ["resource"], "explanation": "..."}]. '
+                'Use only supplied measured telemetry. Planner names: dreamer, resource, graph, recovery. '
+                'These are hypotheses, not causal evidence or execution instructions. Omit if evidence is unavailable.'
+            )
         messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": prompt},
             {"role": "user", "content": user},
         ]
         if self.config.llm_provider == "sglang":

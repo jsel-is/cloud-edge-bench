@@ -7,6 +7,7 @@ import math
 import random
 import threading
 import time
+import uuid
 from collections import deque
 from typing import Any
 
@@ -14,6 +15,7 @@ import httpx
 
 from common.logging import get_logger
 from traffic.service_catalog import TrafficTarget, build_targets, targets_summary
+from traffic.measurements import REQUEST_MEASUREMENTS
 from telemetry.schemas.config import WorkloadConfig, load_workloads
 
 logger = get_logger(__name__)
@@ -39,6 +41,7 @@ class RealTrafficGenerator:
         self._by_service: dict[str, dict[str, int]] = {}
         self._latency_ms: deque[float] = deque(maxlen=_LATENCY_BUFFER_MAX)
         self._latency_by_service: dict[str, deque[float]] = {}
+        self._measurement_stream_id = uuid.uuid4().hex
 
     async def run_profile(
         self,
@@ -146,6 +149,7 @@ class RealTrafficGenerator:
         self._running = False
 
     def _reset_stats(self) -> None:
+        self._measurement_stream_id = uuid.uuid4().hex
         self._requests_total = 0
         self._requests_ok = 0
         self._requests_failed = 0
@@ -262,10 +266,11 @@ class RealTrafficGenerator:
                         service, deque(maxlen=_LATENCY_BUFFER_MAX)
                     )
                     svc_buf.append(float(latency_ms))
+                if REQUEST_MEASUREMENTS.enabled:
+                    REQUEST_MEASUREMENTS.record(service, float(latency_ms), ok, stream_id=self._measurement_stream_id)
 
     @staticmethod
     def _pick_endpoint(target: TrafficTarget) -> Any:
-        paths = [ep.path for ep in target.endpoints]
         weights = [ep.weight for ep in target.endpoints]
         return random.choices(target.endpoints, weights=weights, k=1)[0]
 

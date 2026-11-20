@@ -108,20 +108,28 @@ class OrchestrationMemory:
             self._index.add(mat)
 
     def retrieve(self, state: np.ndarray | list[float], top_k: int | None = None) -> list[MemoryItem]:
-        """Top-K similar experiences, re-ranked by quality (Eq. 7)."""
+        """Top-K retrieval; ranking controlled by ``config.retrieval_ranking``.
+
+        * ``quality_aware`` (default / Eq. 7): take a similarity shortlist of size
+          ``2K``, then re-rank that shortlist by stored quality ``z``.
+        * ``similarity``: return the Top-K by embedding similarity only.
+        """
         if not self.items:
             return []
         k = min(top_k or self.config.top_k, len(self.items))
+        ranking = str(getattr(self.config, "retrieval_ranking", "quality_aware")).lower()
+        shortlist = k if ranking == "similarity" else min(len(self.items), k * 2)
         query = self._normalize(np.asarray(state)).reshape(1, -1)
         if self._index is not None and _HAS_FAISS:
-            scores, indices = self._index.search(query, k * 2)
+            _scores, indices = self._index.search(query, shortlist)
             idxs = [int(i) for i in indices[0] if i >= 0]
         else:
             assert self._vectors is not None
             sims = (self._vectors @ query.T).reshape(-1)
-            idxs = list(np.argsort(-sims)[: k * 2])
+            idxs = list(np.argsort(-sims)[:shortlist])
         candidates = [self.items[i] for i in idxs if 0 <= i < len(self.items)]
-        candidates.sort(key=lambda it: it.quality, reverse=True)
+        if ranking != "similarity":
+            candidates.sort(key=lambda it: it.quality, reverse=True)
         return candidates[:k]
 
     def save(self, path: Path) -> None:

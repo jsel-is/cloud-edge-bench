@@ -28,6 +28,9 @@ class MemoirConfig:
     memory_dim: int = 32
     top_k: int = 5
     memory_capacity: int = 4096
+    # quality_aware: FAISS/similarity shortlist then re-rank by z (Eq. 7 default)
+    # similarity: Top-K by embedding similarity only (no quality re-rank)
+    retrieval_ranking: str = "quality_aware"
     llm_interval_seconds: float = 60.0
 
     # Dreamer / short-horizon controller
@@ -60,6 +63,9 @@ class MemoirConfig:
     llm_base_url: str = "http://localhost:11434"
     llm_model: str = "qwen3:1.7b"
     llm_timeout_seconds: float = 90.0
+    # Optional MoP hypotheses are separate from the unchanged guidance vector.
+    mop_enabled: bool = False
+    mop_llm_hypotheses: bool = False
 
     # Persistence
     data_dir: Path = field(default_factory=lambda: Path("storage/logs/agents/memoir"))

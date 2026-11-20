@@ -60,6 +60,17 @@ Environment variables:
 
 ## Design notes
 
+- Optional **MEMOIR-MoP shadow mode** adds four planners, evidence routing,
+  separate intervention memory and cost-aware arbitration without changing the
+  returned Dreamer action. See [the implementation guide](intervention/README.md)
+  for configuration, telemetry contracts and experimental limitations.
+  An optional `CEB_MEMOIR_MOP_SELECTOR=decisions` uses the OpenAI Decisions API
+  for asynchronous, memory-conditioned shadow choices. It keeps Qwen, Dreamer,
+  and the predictor-based arbiter unchanged; see the same guide for setup.
+  For a complete walkthrough with diagrams, planner rules, memory/data flow,
+  examples and recorded experimental evidence, see the
+  [detailed MoP workflow](../../docs/memoir_mop_workflow.md).
+
 - The LLM is **not** in the 10s control loop; it refreshes guidance on a slow timer and on cold start.
 - The reactive controller always executes locally (Dreamer latent imagination).
 - Experiences with low \(z_t\) are not retained in memory (paper retention rule).

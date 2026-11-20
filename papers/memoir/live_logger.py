@@ -52,20 +52,27 @@ class LiveMetricsLogger:
         "memory_size",
     ]
 
-    def __init__(self, run_dir: Path) -> None:
+    def __init__(self, run_dir: Path, *, step_format: str = "csv") -> None:
+        if step_format not in {"csv", "jsonl"}:
+            raise ValueError("step_format must be csv or jsonl")
+        self.step_format = step_format
         self.run_dir = Path(run_dir)
         self.run_dir.mkdir(parents=True, exist_ok=True)
-        self.step_path = self.run_dir / "live_step_metrics.csv"
+        self.step_path = self.run_dir / f"live_step_metrics.{step_format}"
         self.llm_path = self.run_dir / "live_llm_guidance.jsonl"
         self.event_path = self.run_dir / "live_events.jsonl"
         self._lock = threading.Lock()
-        if not self.step_path.exists():
+        if step_format == "csv" and not self.step_path.exists():
             with self.step_path.open("w", newline="") as f:
                 csv.DictWriter(f, fieldnames=self.STEP_FIELDS).writeheader()
 
     def log_step(self, row: dict[str, Any]) -> None:
         payload = {k: row.get(k, "") for k in self.STEP_FIELDS}
         with self._lock:
+            if self.step_format == "jsonl":
+                with self.step_path.open("a") as f:
+                    f.write(json.dumps(payload, allow_nan=False) + "\n")
+                return
             with self.step_path.open("a", newline="") as f:
                 csv.DictWriter(f, fieldnames=self.STEP_FIELDS).writerow(payload)
 

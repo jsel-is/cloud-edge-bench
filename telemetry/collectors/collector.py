@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from typing import Any
 
@@ -31,6 +32,7 @@ class TelemetryCollector:
         self.prometheus = prometheus or PrometheusClient(self.config)
         self.vpa = vpa or VPARecommender()
         self._prometheus_unavailable = False
+        self._network_probe_measurements: list[dict[str, Any]] = []
 
     async def collect_all(self) -> dict[str, Any]:
         """Collect all configured metric categories."""
@@ -64,6 +66,9 @@ class TelemetryCollector:
             "collection_latency_ms": elapsed * 1000,
             "node_metrics": node_metrics,
             "network_metrics": {**network_metrics, **latency_matrix},
+            # Measured sidecar for MoP: preserve probe semantics and timestamps.
+            # Legacy network_metrics and graph features remain unchanged.
+            "network_probe_measurements": list(self._network_probe_measurements),
             "application_metrics": app_metrics,
             "cluster_metrics": cluster_metrics,
             "vpa_metrics": vpa_metrics,
@@ -106,6 +111,7 @@ class TelemetryCollector:
     async def _collect_latency_matrix(self) -> dict[str, float]:
         """Build inter-node latency matrix from network metrics."""
         matrix: dict[str, float] = {}
+        self._network_probe_measurements = []
         try:
             results = await self.prometheus.query(
                 'probe_duration_seconds{job="network-prober"} * 1000'
@@ -116,6 +122,28 @@ class TelemetryCollector:
                 dst = metric.get("destination", "")
                 value = result.get("value", [None, "0"])
                 if src and dst:
+                    # Only real samples enter the MoP sidecar. In particular,
+                    # missing values must not become the legacy zero fallback,
+                    # and doubled durations must not be labelled measured RTT.
+                    actual = result.get("value")
+                    if isinstance(actual, (list, tuple)) and len(actual) >= 2:
+                        try:
+                            duration = float(actual[1])
+                            if isinstance(actual[1], bool) or not math.isfinite(duration) or duration < 0:
+                                raise ValueError("invalid probe duration")
+                            try:
+                                measured_at = float(actual[0])
+                                if isinstance(actual[0], bool) or not math.isfinite(measured_at) or measured_at < 0:
+                                    measured_at = None
+                            except (ValueError, TypeError):
+                                measured_at = None
+                            self._network_probe_measurements.append({
+                                "source_node": str(src), "destination_node": str(dst),
+                                "probe_duration_ms": duration, "measured_at": measured_at,
+                                "source": "network-prober", "statistic": "single_probe_duration",
+                            })
+                        except (ValueError, TypeError):
+                            pass
                     latency = float(value[1]) if len(value) > 1 else 0.0
                     matrix[f"{src}->{dst}:latency_ms"] = latency
                     matrix[f"{src}->{dst}:rtt_ms"] = latency * 2

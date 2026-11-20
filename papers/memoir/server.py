@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import atexit
+import logging
 import os
 import time
 from datetime import datetime, timezone
@@ -65,17 +66,43 @@ _config = MemoirConfig(
     data_dir=Path(os.environ.get("CEB_MEMOIR_DATA", "storage/logs/agents/memoir")),
     lipschitz_world_model=_env_flag("CEB_MEMOIR_LIPSCHITZ", True),
     imagination_decision_margin=float(os.environ.get("CEB_MEMOIR_DECISION_MARGIN", "0.05")),
+    mop_enabled=_env_flag("CEB_MEMOIR_MOP_ENABLED", False),
+    mop_llm_hypotheses=_env_flag("CEB_MEMOIR_MOP_LLM_ASSISTED", False),
 )
 _config.ensure_dirs()
 
 _LIVE_DIR = Path(os.environ.get("CEB_MEMOIR_LIVE_DIR", str(_config.data_dir / "live")))
-_live = LiveMetricsLogger(_LIVE_DIR)
+_live = LiveMetricsLogger(
+    _LIVE_DIR, step_format=os.environ.get("CEB_MEMOIR_LIVE_STEP_FORMAT", "csv")
+)
 
 # State dim: 4 service + 6 cpu + 6 mem + 5 guidance = 21
 _OBS_DIM = int(os.environ.get("CEB_MEMOIR_OBS_DIM", "21"))
 _controller = DreamerController(obs_dim=_OBS_DIM, config=_config)
 _memory = OrchestrationMemory(_config)
 _supervisor = LLMSupervisor(_config)
+
+# Disabled by default: no MoP worker, imports, logs, or changes to policy state.
+# shadow → async logging only; active → sync MoP/Decisions can override /act.
+_mop_runner = None
+_mop_active = None
+if _config.mop_enabled:
+    try:
+        from papers.memoir.intervention.schema import MoPConfig
+
+        _mop_cfg = MoPConfig.from_env()
+        if _mop_cfg.mode == "active":
+            from papers.memoir.intervention.active import MoPActiveController
+
+            _mop_active = MoPActiveController(_mop_cfg, _config.data_dir)
+            atexit.register(_mop_active.close)
+        else:
+            from papers.memoir.intervention.mixture.orchestrator import ShadowRunner
+
+            _mop_runner = ShadowRunner(_mop_cfg, _config.data_dir)
+            atexit.register(_mop_runner.close)
+    except Exception:
+        logging.getLogger(__name__).exception("MEMOIR-MoP initialization failed; legacy controller remains active")
 
 _prev_obs: np.ndarray | None = None
 _prev_action: int | None = None
@@ -293,6 +320,8 @@ def act(req: ActRequest) -> dict[str, Any]:
     faiss_ms = (time.perf_counter() - t_faiss) * 1000.0
 
     cognitive = build_cognitive_context(observation, _target_service, retrieved)
+    if _config.mop_enabled and _config.mop_llm_hypotheses:
+        cognitive["intervention_telemetry"] = (observation.get("metadata") or {}).get("mop") or {}
 
     def _request_guidance() -> np.ndarray:
         """Dreamer requests long-horizon guidance (LLM supervisor, async refresh)."""
@@ -424,6 +453,61 @@ def act(req: ActRequest) -> dict[str, Any]:
     if _controller.steps % 25 == 0:
         _save_all()
 
+    mop_meta: dict[str, Any] = {"mode": "disabled", "executed_by_mop": False}
+    if _mop_active is not None:
+        try:
+            from papers.memoir.intervention.schema import DreamerDecision
+
+            applied = _mop_active.maybe_override(
+                observation,
+                action_space,
+                experiment_id=req.experiment_id,
+                timestamp=now,
+                dreamer=DreamerDecision(
+                    _target_service, action_idx, replicas_after, dreamer_ms
+                ),
+                replicas_before=replicas_before,
+                min_replicas=min_r,
+                max_replicas=max_r,
+                hypotheses=_supervisor.bottleneck_hypotheses,
+            )
+            if applied:
+                action_idx = int(applied["action_idx"])
+                action_name = str(applied["action_name"])
+                delta = int(applied["delta"])
+                replicas_after = int(applied["replicas_after"])
+                _target_service = str(applied["target_service"])
+                _prev_action = action_idx
+                _prev_replicas_after = replicas_after
+                _prev_target_service = _target_service
+                mop_meta = {
+                    "mode": "active",
+                    "executed_by_mop": True,
+                    "override_action": action_name,
+                    "override_service": _target_service,
+                    "override_replicas": replicas_after,
+                }
+            else:
+                mop_meta = {"mode": "active", "executed_by_mop": False}
+        except Exception:
+            logging.getLogger(__name__).exception(
+                "MEMOIR-MoP active override failed; returning original Dreamer action"
+            )
+            mop_meta = {"mode": "active", "executed_by_mop": False, "error": True}
+    elif _mop_runner is not None:
+        try:
+            from papers.memoir.intervention.schema import DreamerDecision
+
+            _mop_runner.submit(
+                observation, action_space, experiment_id=req.experiment_id,
+                timestamp=now,
+                dreamer=DreamerDecision(_target_service, action_idx, replicas_after, dreamer_ms),
+                hypotheses=_supervisor.bottleneck_hypotheses,
+            )
+            mop_meta = {"mode": "shadow", "executed_by_mop": False}
+        except Exception:
+            logging.getLogger(__name__).exception("MEMOIR-MoP submission failed; returning original Dreamer action")
+
     return {
         "action": action_name,
         # Top-level fields required by ControllerAction.from_response().
@@ -437,6 +521,7 @@ def act(req: ActRequest) -> dict[str, Any]:
             "target_service": _target_service,
             "replicas_before": replicas_before,
             "desired_replicas": replicas_after,
+            **({"mop": mop_meta} if _config.mop_enabled else {}),
             "reward_preview": reward,
             "quality": q.z,
             "guidance": _guidance.to_dict(),

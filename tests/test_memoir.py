@@ -89,6 +89,36 @@ def test_memory_retrieve(tmp_path) -> None:
     assert len(mem2) == len(mem)
 
 
+def test_retrieval_ranking_quality_vs_similarity() -> None:
+    """Quality-aware re-rank can prefer high-z over nearest-by-similarity."""
+    base = dict(memory_dim=8, top_k=2, min_quality_retain=0.0, memory_capacity=16)
+    sim_cfg = MemoirConfig(**base, retrieval_ranking="similarity")
+    qual_cfg = MemoirConfig(**base, retrieval_ranking="quality_aware")
+    sim_mem = OrchestrationMemory(sim_cfg)
+    qual_mem = OrchestrationMemory(qual_cfg)
+
+    # Near query but low quality
+    near = np.zeros(8, dtype=np.float32)
+    near[0] = 1.0
+    # Farther query but high quality
+    far = np.zeros(8, dtype=np.float32)
+    far[0] = 0.6
+    far[1] = 0.4
+    filler = np.zeros(8, dtype=np.float32)
+    filler[2] = 1.0
+    for mem in (sim_mem, qual_mem):
+        mem.add(near, action=1, quality=0.2, metadata={"tag": "near_low_z"})
+        mem.add(far, action=1, quality=0.95, metadata={"tag": "mid_high_z"})
+        mem.add(filler, action=0, quality=0.5, metadata={"tag": "other"})
+
+    query = near.copy()
+    sim_hits = sim_mem.retrieve(query, top_k=2)
+    qual_hits = qual_mem.retrieve(query, top_k=2)
+    assert [h.metadata["tag"] for h in sim_hits][0] == "near_low_z"
+    assert [h.metadata["tag"] for h in qual_hits][0] == "mid_high_z"
+    assert len(sim_hits) == len(qual_hits) == 2
+
+
 def test_dreamer_act_and_train() -> None:
     ctrl = DreamerController(obs_dim=21, config=MemoirConfig(batch_size=8, train_every=1))
     obs = np.random.randn(21).astype(np.float32)
